@@ -28,6 +28,7 @@ from typing import Any
 from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedTransaction
 from chainlab.chains import ChainSpec
 from chainlab.config import ChainConfig
+from chainlab.endpoints import FallbackClient, http_client_for
 from chainlab.errors import CapabilityError, ValidationError
 from chainlab.models import Balance, Block, ReadOnlyResult, Transaction
 from chainlab.rpc import HttpJsonClient
@@ -42,14 +43,13 @@ TX = "/cosmos/tx/v1beta1/txs/{hash}"
 
 def rest_client(
     config: ChainConfig,
-) -> HttpJsonClient:
-    """The node's REST gateway, with the endpoint policy applied."""
-    return HttpJsonClient(
-        config.endpoint,
-        username=config.username,
-        password=config.password,
-        allow_nonlocal=config.allow_nonlocal,
-    )
+) -> FallbackClient:
+    """The node's REST gateway, with the endpoint policy applied.
+
+    Several endpoints are tried in the configured order, exactly as a
+    JSON-RPC chain's are.
+    """
+    return http_client_for(config, chain=config.key)
 
 
 def _time_to_unix(text: str | None) -> int | None:
@@ -80,7 +80,7 @@ def _hash_hex(value: Any) -> str:
 class CosmosAdapter(ChainAdapter):
     kind = "cosmos"
 
-    def __init__(self, spec: ChainSpec, client: HttpJsonClient) -> None:
+    def __init__(self, spec: ChainSpec, client: HttpJsonClient | FallbackClient) -> None:
         super().__init__(spec, client)
 
     @classmethod

@@ -49,7 +49,7 @@ solana            127.0.0.1:8899   localnet  node not running
 | **Gives you** | a CLI where every command takes `--json`, a SQLite index with reorg repair, a REST API and a three-file dashboard |
 | **Signs with** | its own pure-Python secp256k1 (RFC 6979) and ed25519, checked against published vectors |
 | **Depends on** | nothing at runtime: the standard library only |
-| **Tested by** | 439 tests with sockets blocked, a live devnet job on every push, CodeQL |
+| **Tested by** | 457 tests with sockets blocked, a live devnet job on every push, CodeQL |
 
 ## Quick start
 
@@ -122,6 +122,60 @@ or explorer (infura.io). chainlab talks only to nodes you run yourself.
 Each cell in that table is `check_endpoint` run on the URL when the figure was
 drawn (`tools/figures.py`), so the picture cannot drift from the code: a test
 redraws it and fails if it changed.
+
+## Several endpoints, fallback and quorum
+
+One node can be down, behind, or lying. A chain can therefore list several
+endpoints, and chainlab uses them:
+
+```json
+{
+  "chains": {
+    "ethereum": {
+      "endpoints": ["http://127.0.0.1:8545", "http://10.0.0.5:8545"],
+      "allow_nonlocal": true
+    }
+  }
+}
+```
+
+They are tried in the order written. The first one that answers wins, and the
+answer carries its provenance: which endpoint answered, which were tried
+before it, how long each took, and why each one failed.
+
+```python
+from chainlab.config import load_config
+from chainlab.endpoints import client_for, quorum_call
+
+client = client_for(load_config("chainlab.json").chain("ethereum"), chain="ethereum")
+client.call("eth_blockNumber")
+print(client.provenance())
+# {'chain': 'ethereum', 'endpoints': ['127.0.0.1:8545', '10.0.0.5:8545'],
+#  'answered_by': '127.0.0.1:8545',
+#  'attempts': [{'endpoint': '127.0.0.1:8545', 'ok': True, 'ms': 3}]}
+```
+
+**Quorum** asks every endpoint the same read-only question at once and compares
+the answers, which is how a node that is stale or censoring stops being
+invisible:
+
+```python
+from chainlab.endpoints import build_clients, quorum_call
+
+clients = build_clients(config.chain("ethereum"))
+print(quorum_call("ethereum", "eth_blockNumber", clients=clients).as_dict())
+# {'agree': False, 'answered': 2,
+#  'groups': {'9f1c3d2a…': ['127.0.0.1:8545'], '3ab7e0c1…': ['10.0.0.5:8545']}, …}
+```
+
+`agree` is `True` when every endpoint that answered returned the same value,
+`False` when they split, and `None` when fewer than two answered, because one
+answer is not a comparison. Quorum mode is read-only by construction: a method
+that could change the chain (`eth_sendRawTransaction`, `sendrawtransaction`,
+`sendTransaction`) is refused before a socket opens.
+
+The endpoint policy applies to every URL in the list, not only the first: a
+hosted provider anywhere in it is refused by name.
 
 ## What it does
 
@@ -251,7 +305,7 @@ the split.
 | Bitcoin signing and broadcast | built and signed a P2WPKH spend with chainlab's own code, the node accepted it, txid matched |
 | Solana message + signature bytes | byte-identical to `solders` (not a dependency) for the same inputs |
 | Solana adapter parsing and normalisation | against **recorded JSON-RPC shapes**; no validator ran here (1 GB of RAM), so these fixtures are written, not captured, and the file says so |
-| Indexer, analysis queries, API routes, CLI | 439 tests with sockets blocked; the end-to-end ones run the real command and the real server against a node on 127.0.0.1 that replays the recorded devnet and regtest responses |
+| Indexer, analysis queries, API routes, CLI | 457 tests with sockets blocked; the end-to-end ones run the real command and the real server against a node on 127.0.0.1 that replays the recorded devnet and regtest responses |
 | Cosmos adapter | REST gateway paths for height, block, balances, transaction and module queries, tested against the documented shapes; no gaiad ran here, and signing/broadcasting is refused with a reason |
 | Cardano | **not implemented.** A cardano-node speaks Ouroboros over a local socket, not HTTP, and the convenient alternatives are hosted services this project refuses. The kind is rejected at load time rather than stubbed |
 | Bitcoin-family chains by parameters | Litecoin and Dogecoin addresses built and decoded with their own version bytes and bech32 prefix, and a Bitcoin address refused on them (`tests/test_bitcoin_family.py`). No litecoind or dogecoind ran here, and `docs/bitcoin-family.md` says so |
@@ -371,7 +425,7 @@ python scripts/verify_contracts.py   # deployed code against the artifacts
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest          # 439 tests, no internet in any of them
+python -m pytest          # 457 tests, no internet in any of them
 chainlab selftest         # 16 published vectors, no node needed
 python tools/figures.py --check
 ruff check src tests scripts tools

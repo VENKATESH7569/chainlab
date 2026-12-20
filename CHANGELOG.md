@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- **Several endpoints per chain**, tried in order (`"endpoints": [...]` in the
+  config, `CHAINLAB_<CHAIN>_ENDPOINTS` in the environment). The first that
+  answers wins, and `FallbackClient.provenance()` reports which endpoint
+  answered, which were tried before it, how long each took and why each one
+  failed. `ChainAdapter.provenance()` exposes the same for a chain, and
+  `describe()` now lists every endpoint.
+- **Quorum mode** (`chainlab.endpoints.quorum_call`): the same read-only call
+  sent to every endpoint in parallel, with `agree` / `groups` / per-endpoint
+  digests, so a stale or censoring node is visible instead of authoritative.
+  Read-only by construction: write methods are refused before a socket opens.
+- `chainlab.api.server.make_server(..., web_root=...)`, so an application
+  built on chainlab (an explorer, say) can serve its own front end through the
+  same hardened HTTP layer.
+
+### Notes
+
+- `ChainConfig.endpoint` remains the first endpoint, so existing configs and
+  code keep working; `endpoints` is the full list.
+
+
 ## Unreleased
 
 ### Fixed (found in a review of 0.2.0)

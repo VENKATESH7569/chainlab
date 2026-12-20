@@ -340,6 +340,10 @@ def _error(kind: str, message: str) -> dict[str, Any]:
 
 class Handler(BaseHTTPRequestHandler):
     app: ApiApp
+    #: Where the static files are served from. chainlab's own dashboard by
+    #: default; another application (an explorer built on chainlab, say) points
+    #: it at its own build.
+    web_root: Path = WEB_ROOT
     server_version = f"chainlab/{__version__}"
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
@@ -424,8 +428,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_file(self, name: str) -> None:
-        root = WEB_ROOT.resolve()
-        target = (WEB_ROOT / name).resolve()
+        root = Path(self.web_root).resolve()
+        target = (root / name).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             self._send_json(404, _error("not_found", f"no static file {name!r}"))
             return
@@ -438,8 +442,17 @@ class ApiServer(ThreadingHTTPServer):
     verbose = False
 
 
-def make_server(app: ApiApp, host: str = "127.0.0.1", port: int = 8080) -> ApiServer:
-    handler = type("BoundHandler", (Handler,), {"app": app})
+def make_server(
+    app: ApiApp,
+    host: str = "127.0.0.1",
+    port: int = 8080,
+    *,
+    web_root: str | Path | None = None,
+) -> ApiServer:
+    attributes: dict[str, Any] = {"app": app}
+    if web_root is not None:
+        attributes["web_root"] = Path(web_root)
+    handler = type("BoundHandler", (Handler,), attributes)
     return ApiServer((host, port), handler)
 
 
@@ -449,9 +462,10 @@ def serve(
     port: int = 8080,
     *,
     config_path: str | None = None,
+    web_root: str | Path | None = None,
 ) -> None:
     app = app or ApiApp(load_config(config_path, must_exist=True))
-    server = make_server(app, host, port)
+    server = make_server(app, host, port, web_root=web_root)
     print(f"chainlab dashboard on http://{host}:{port}  (Ctrl-C to stop)")
     try:
         server.serve_forever()

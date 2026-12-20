@@ -17,6 +17,7 @@ from typing import Any
 from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedTransaction
 from chainlab.chains import ChainSpec
 from chainlab.config import ChainConfig
+from chainlab.endpoints import FallbackClient, client_for
 from chainlab.errors import CapabilityError, RpcError, ValidationError
 from chainlab.models import Balance, Block, HistoryEntry, ReadOnlyResult, Transaction
 from chainlab.rpc import JsonRpcClient
@@ -36,18 +37,12 @@ LAMPORTS = 10**9
 class SolanaAdapter(ChainAdapter):
     kind = "solana"
 
-    def __init__(self, spec: ChainSpec, client: JsonRpcClient) -> None:
+    def __init__(self, spec: ChainSpec, client: JsonRpcClient | FallbackClient) -> None:
         super().__init__(spec, client)
 
     @classmethod
     def from_config(cls, spec: ChainSpec, config: ChainConfig) -> SolanaAdapter:
-        client = JsonRpcClient(
-            config.endpoint,
-            username=config.username,
-            password=config.password,
-            cookie_file=config.cookie_file,
-            allow_nonlocal=config.allow_nonlocal,
-        )
+        client = client_for(config, chain=spec.key)
         return cls(spec, client)
 
     # -- metadata ---------------------------------------------------------

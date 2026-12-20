@@ -25,7 +25,7 @@
 <g font-family="-apple-system, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
 <text x="48" y="78" font-size="52" fill="#eef2ff" font-weight="800" letter-spacing="-1">chainlab</text>
 <text x="50" y="110" font-size="17" fill="#97a3c2">Every number from a node you run. No explorers. No hosted RPC. No paid services.</text>
-<text x="1152" y="78" font-size="15" fill="#5d6a8c" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">v0.2.0</text>
+<text x="1152" y="78" font-size="15" fill="#5d6a8c" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">v0.3.0</text>
 </g>
 <rect x="48" y="140" width="250" height="22" rx="11" fill="#0b1328" stroke="#a78bfa" stroke-opacity=".55"/>
 <circle cx="62" cy="151" r="4" fill="#a78bfa" class="pulse" style="animation-delay:0.0s"/>

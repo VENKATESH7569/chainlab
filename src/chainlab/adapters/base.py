@@ -71,7 +71,31 @@ class ChainAdapter(abc.ABC):
 
     @property
     def endpoint(self) -> str:
-        return str(self.client.endpoint.label)
+        """The endpoint that answered most recently, or the first configured."""
+        answered_by = getattr(self.client, "answered_by", None)
+        return str(answered_by or self.client.endpoint.label)
+
+    @property
+    def endpoints(self) -> list[str]:
+        """Every endpoint configured for this chain, in the order tried."""
+        labels = getattr(self.client, "labels", None)
+        if callable(labels):
+            return list(labels())
+        return [str(self.client.endpoint.label)]
+
+    def provenance(self) -> dict[str, Any]:
+        """Where the last answer came from, and what happened to the others.
+
+        An explorer shows this on every result: which endpoint answered, which
+        were tried first, how long each took and why a fallback happened.
+        """
+        attempts = getattr(self.client, "attempts", ())
+        return {
+            "chain": self.chain,
+            "endpoint": self.endpoint,
+            "endpoints": self.endpoints,
+            "attempts": [attempt.as_dict() for attempt in attempts],
+        }
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -82,6 +106,7 @@ class ChainAdapter(abc.ABC):
             "decimals": self.spec.decimals,
             "network": self.spec.network,
             "endpoint": self.endpoint,
+            "endpoints": self.endpoints,
             "finality_depth": self.finality_depth,
             "capabilities": self.capabilities(),
         }

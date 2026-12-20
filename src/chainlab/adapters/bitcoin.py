@@ -18,6 +18,7 @@ from typing import Any
 from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedTransaction
 from chainlab.chains import ChainSpec
 from chainlab.config import ChainConfig
+from chainlab.endpoints import FallbackClient, client_for
 from chainlab.errors import CapabilityError, RpcError, ValidationError
 from chainlab.models import Balance, Block, HistoryEntry, ReadOnlyResult, Transaction
 from chainlab.rpc import JsonRpcClient
@@ -38,7 +39,7 @@ class BitcoinAdapter(ChainAdapter):
     def __init__(
         self,
         spec: ChainSpec,
-        client: JsonRpcClient,
+        client: JsonRpcClient | FallbackClient,
         network: str = "regtest",
         params: dict[str, object] | None = None,
     ) -> None:
@@ -54,13 +55,7 @@ class BitcoinAdapter(ChainAdapter):
 
     @classmethod
     def from_config(cls, spec: ChainSpec, config: ChainConfig) -> BitcoinAdapter:
-        client = JsonRpcClient(
-            config.endpoint,
-            username=config.username,
-            password=config.password,
-            cookie_file=config.cookie_file,
-            allow_nonlocal=config.allow_nonlocal,
-        )
+        client = client_for(config, chain=spec.key)
         network = config.extra.get("network") or spec.network
         params = spec.address_params if spec.address_versions else None
         return cls(

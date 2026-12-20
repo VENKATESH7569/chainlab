@@ -15,6 +15,7 @@ from chainlab.chains import ChainSpec
 from chainlab.config import ChainConfig
 from chainlab.crypto import secp256k1
 from chainlab.crypto.keccak import keccak_256
+from chainlab.endpoints import FallbackClient, client_for
 from chainlab.errors import CapabilityError, RpcError, ValidationError
 from chainlab.models import Balance, Block, HistoryEntry, ReadOnlyResult, Transaction
 from chainlab.rpc import JsonRpcClient
@@ -55,18 +56,14 @@ def _checksum(value: str | None) -> str | None:
 class EvmAdapter(ChainAdapter):
     kind = "evm"
 
-    def __init__(self, spec: ChainSpec, client: JsonRpcClient) -> None:
+    def __init__(self, spec: ChainSpec, client: JsonRpcClient | FallbackClient) -> None:
         super().__init__(spec, client)
 
     @classmethod
     def from_config(cls, spec: ChainSpec, config: ChainConfig) -> EvmAdapter:
-        client = JsonRpcClient(
-            config.endpoint,
-            username=config.username,
-            password=config.password,
-            cookie_file=config.cookie_file,
-            allow_nonlocal=config.allow_nonlocal,
-        )
+        # Every configured endpoint, tried in order: the first that answers is
+        # the one the adapter (and so the caller) reports as the source.
+        client = client_for(config, chain=spec.key)
         return cls(spec, client)
 
     # -- metadata ---------------------------------------------------------

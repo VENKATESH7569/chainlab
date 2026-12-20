@@ -6,7 +6,7 @@ the dependency tree, because there is no dependency tree: the package uses
 the Python standard library only.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from chainlab.chains import CHAIN_SPECS, ChainSpec, get_chain_spec
 
