@@ -211,6 +211,7 @@ class FallbackClient:
 
     def _run(self, action: str, method: str, work: Any) -> Any:
         attempts: list[Attempt] = []
+        answered_with: RpcError | None = None
         for client in self.clients:
             label = str(getattr(client.endpoint, "label", client.endpoint))
             started = time.monotonic()
@@ -224,7 +225,17 @@ class FallbackClient:
                 )
                 self._record(attempts, None)
                 raise
-            except (TransportError, RpcError) as exc:
+            except RpcError as exc:
+                # The node answered, and said no: a revert, a block it does not
+                # have, a method it does not serve. Try the next endpoint, but
+                # remember that every endpoint so far was alive.
+                answered_with = exc
+                attempts.append(
+                    Attempt(label, False, int((time.monotonic() - started) * 1000), str(exc))
+                )
+                continue
+            except TransportError as exc:
+                answered_with = None
                 attempts.append(
                     Attempt(label, False, int((time.monotonic() - started) * 1000), str(exc))
                 )
@@ -233,6 +244,10 @@ class FallbackClient:
             self._record(attempts, label)
             return value
         self._record(attempts, None)
+        if answered_with is not None:
+            # Nothing was down: every endpoint answered and refused. That answer
+            # is the call's result, so a caller expecting a revert still sees it.
+            raise answered_with
         raise AllEndpointsFailed(self.chain, attempts)
 
     # -- public API -------------------------------------------------------
