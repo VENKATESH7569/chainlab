@@ -10,8 +10,16 @@ The config file is JSON because the standard library parses it without help
         "bitcoin":  {"endpoint": "http://127.0.0.1:18443",
                      "cookie_file": "~/.bitcoin/regtest/.cookie"},
         "solana":   {"endpoint": "http://127.0.0.1:8899"}
-      }
+      },
+      "chain_specs": [
+        {"key": "polygon", "kind": "evm", "name": "Polygon", "symbol": "POL",
+         "network": "mainnet", "default_endpoint": "http://127.0.0.1:8547",
+         "decimals": 18, "chain_id": 137, "finality_depth": 128}
+      ]
     }
+
+A `chain_specs` entry adds a chain without touching Python: the adapter is
+chosen by `kind`, and everything else is data. See docs/chains.md.
 
 Environment overrides: CHAINLAB_<CHAIN>_ENDPOINT, CHAINLAB_<CHAIN>_COOKIE_FILE,
 CHAINLAB_<CHAIN>_USERNAME, CHAINLAB_<CHAIN>_PASSWORD, CHAINLAB_ALLOW_NONLOCAL,
@@ -26,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from chainlab.chains import CHAIN_SPECS, ChainSpec, get_chain_spec
+from chainlab.chains import CHAIN_SPECS, ChainSpec, merge_specs, resolve_spec
 from chainlab.errors import ConfigError
 
 ENV_PREFIX = "CHAINLAB_"
@@ -57,12 +65,16 @@ class ChainConfig:
 class Config:
     chains: dict[str, ChainConfig]
     database: str = DEFAULT_DATABASE
+    specs: dict[str, ChainSpec] = field(default_factory=lambda: dict(CHAIN_SPECS))
 
     def chain(self, key: str) -> ChainConfig:
         if key in self.chains:
             return self.chains[key]
-        spec = get_chain_spec(key)
+        spec = resolve_spec(self.specs, key)
         return ChainConfig(key=spec.key, endpoint=spec.default_endpoint)
+
+    def spec(self, key: str) -> ChainSpec:
+        return resolve_spec(self.specs, key)
 
 
 def _env(key: str) -> str | None:
@@ -106,8 +118,13 @@ def load_config(path: str | Path | None = None) -> Config:
     global_nonlocal = _truthy(_env("ALLOW_NONLOCAL")) or bool(raw.get("allow_nonlocal", False))
     database = _env("DATABASE") or str(raw.get("database") or DEFAULT_DATABASE)
 
+    declared = raw.get("chain_specs", [])
+    if not isinstance(declared, list):
+        raise ConfigError(f"{config_path}: 'chain_specs' must be a list of objects")
+    specs = merge_specs(CHAIN_SPECS, declared)
+
     chains: dict[str, ChainConfig] = {}
-    for key, spec in CHAIN_SPECS.items():
+    for key, spec in specs.items():
         entry = chain_entries.get(key, {})
         if not isinstance(entry, dict):
             raise ConfigError(f"{config_path}: chains.{key} must be an object")
@@ -121,7 +138,7 @@ def load_config(path: str | Path | None = None) -> Config:
             cookie_file=_env(f"{env_key}_COOKIE_FILE") or entry.get("cookie_file"),
             allow_nonlocal=bool(entry.get("allow_nonlocal", False)) or global_nonlocal,
         )
-    return Config(chains=chains, database=database)
+    return Config(chains=chains, database=database, specs=specs)
 
 
 def write_example_config(path: str | Path, specs: dict[str, ChainSpec] | None = None) -> Path:

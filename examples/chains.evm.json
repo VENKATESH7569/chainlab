@@ -1,0 +1,53 @@
+{
+  "_comment": "EVM chains, declared rather than coded. Copy an entry into the chain_specs array of your chainlab.json and point default_endpoint (and chains.<key>.endpoint) at a node you run. No Python changes: the adapter is chosen by kind. Mainnet chain ids and conservative finality depths are here as data; nothing in this file makes chainlab talk to a hosted provider, and the endpoint policy still refuses one.",
+  "chain_specs": [
+    {
+      "key": "polygon",
+      "kind": "evm",
+      "name": "Polygon PoS",
+      "symbol": "POL",
+      "network": "mainnet",
+      "default_endpoint": "http://127.0.0.1:8547",
+      "decimals": 18,
+      "chain_id": 137,
+      "finality_depth": 128,
+      "notes": "bor/heimdall node for a full setup; any EVM endpoint works for reads"
+    },
+    {
+      "key": "arbitrum",
+      "kind": "evm",
+      "name": "Arbitrum One",
+      "symbol": "ETH",
+      "network": "mainnet",
+      "default_endpoint": "http://127.0.0.1:8548",
+      "decimals": 18,
+      "chain_id": 42161,
+      "finality_depth": 64,
+      "notes": "an Arbitrum node (nitro) exposes the same JSON-RPC surface"
+    },
+    {
+      "key": "base",
+      "kind": "evm",
+      "name": "Base",
+      "symbol": "ETH",
+      "network": "mainnet",
+      "default_endpoint": "http://127.0.0.1:8549",
+      "decimals": 18,
+      "chain_id": 8453,
+      "finality_depth": 64,
+      "notes": "OP-stack node; the L1 posting delay is longer than the L2 block time"
+    },
+    {
+      "key": "optimism",
+      "kind": "evm",
+      "name": "OP Mainnet",
+      "symbol": "ETH",
+      "network": "mainnet",
+      "default_endpoint": "http://127.0.0.1:8550",
+      "decimals": 18,
+      "chain_id": 10,
+      "finality_depth": 64,
+      "notes": "op-geth; same adapter, different chain id"
+    }
+  ]
+}

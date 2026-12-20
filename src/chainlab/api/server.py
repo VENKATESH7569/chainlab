@@ -19,7 +19,6 @@ from typing import Any
 from chainlab import __version__
 from chainlab.adapters import create_adapter
 from chainlab.adapters.base import ChainAdapter
-from chainlab.chains import CHAIN_SPECS
 from chainlab.config import Config, load_config
 from chainlab.errors import (
     CapabilityError,
@@ -57,11 +56,13 @@ class ApiApp:
 
     # -- resources --------------------------------------------------------
     def adapter(self, chain: str) -> ChainAdapter:
-        if chain not in CHAIN_SPECS:
+        if chain not in self.config.specs:
             raise ApiError(404, f"unknown chain {chain!r}", "not_found")
         with self._lock:
             if chain not in self._adapters:
-                self._adapters[chain] = create_adapter(chain, self.config.chain(chain))
+                self._adapters[chain] = create_adapter(
+                    chain, self.config.chain(chain), self.config.specs
+                )
             return self._adapters[chain]
 
     def database(self) -> Database:
@@ -73,7 +74,7 @@ class ApiApp:
 
     # -- helpers ----------------------------------------------------------
     def _with_units(self, chain: str, amount: int) -> dict[str, Any]:
-        spec = CHAIN_SPECS[chain]
+        spec = self.config.specs[chain]
         return {
             "amount": str(amount),
             "formatted": format_units(amount, spec.decimals),
@@ -119,7 +120,7 @@ class ApiApp:
 
         if head == "chains" and len(parts) == 1:
             payload = []
-            for key, spec in CHAIN_SPECS.items():
+            for key, spec in self.config.specs.items():
                 entry: dict[str, Any] = {
                     "chain": key,
                     "name": spec.name,
@@ -183,7 +184,7 @@ class ApiApp:
 
         if head == "analysis" and len(parts) >= 2:
             chain = parts[1]
-            if chain not in CHAIN_SPECS:
+            if chain not in self.config.specs:
                 raise ApiError(404, f"unknown chain {chain!r}", "not_found")
             topic = parts[2] if len(parts) > 2 else self._param(query, "topic", default="overview")
             db = self.database()

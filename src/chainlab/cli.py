@@ -15,7 +15,6 @@ from typing import Any
 
 from chainlab import __version__
 from chainlab.adapters import create_adapter
-from chainlab.chains import CHAIN_SPECS
 from chainlab.config import load_config, write_example_config
 from chainlab.errors import ChainlabError, PolicyError, SigningError
 from chainlab.indexer import Database, Indexer
@@ -64,7 +63,7 @@ def _db(args: argparse.Namespace) -> Database:
 def cmd_chains(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     rows = []
-    for key, spec in CHAIN_SPECS.items():
+    for key, spec in config.specs.items():
         chain_config = config.chain(key)
         rows.append(
             {
@@ -83,11 +82,11 @@ def cmd_chains(args: argparse.Namespace) -> int:
 
 def cmd_status(args: argparse.Namespace) -> int:
     config = load_config(args.config)
-    chains = [args.chain] if args.chain else list(CHAIN_SPECS)
+    chains = [args.chain] if args.chain else list(config.specs)
     payload = []
     for chain in chains:
         try:
-            adapter = create_adapter(chain, config.chain(chain))
+            adapter = create_adapter(chain, config.chain(chain), config.specs)
             payload.append({"chain": chain, "reachable": True, "status": adapter.status()})
         except ChainlabError as exc:
             payload.append({"chain": chain, "reachable": False, "error": str(exc)})
@@ -275,7 +274,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     rows = []
-    for key in CHAIN_SPECS:
+    for key in config.specs:
         chain_config = config.chain(key)
         entry: dict[str, Any] = {
             "chain": key,

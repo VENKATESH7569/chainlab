@@ -15,7 +15,9 @@ from tests.support import FakeAdapter
 @pytest.fixture(autouse=True)
 def fake_adapter(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "create_adapter", lambda chain, config: FakeAdapter(chain=chain))
+    monkeypatch.setattr(
+        cli, "create_adapter", lambda chain, config, specs=None: FakeAdapter(chain=chain)
+    )
 
 
 def test_selftest_passes(capsys: pytest.CaptureFixture[str]) -> None:
