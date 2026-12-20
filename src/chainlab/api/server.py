@@ -14,7 +14,7 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from chainlab import __version__
 from chainlab.adapters import create_adapter
@@ -35,6 +35,19 @@ from chainlab.models import parse_block_id
 from chainlab.units import format_units
 
 WEB_ROOT = Path(__file__).with_name("web")
+
+
+class HttpApp(Protocol):
+    """What the HTTP layer needs from an application.
+
+    chainlab's own :class:`ApiApp` implements it; so does an application built
+    on chainlab that serves its own routes and front end through the same
+    hardened server.
+    """
+
+    def handle(
+        self, method: str, path: str, query: Mapping[str, Sequence[str]] | None = None
+    ) -> tuple[int, Any]: ...
 
 
 class ApiError(Exception):
@@ -443,7 +456,7 @@ class ApiServer(ThreadingHTTPServer):
 
 
 def make_server(
-    app: ApiApp,
+    app: HttpApp,
     host: str = "127.0.0.1",
     port: int = 8080,
     *,
@@ -457,7 +470,7 @@ def make_server(
 
 
 def serve(
-    app: ApiApp | None = None,
+    app: HttpApp | None = None,
     host: str = "127.0.0.1",
     port: int = 8080,
     *,

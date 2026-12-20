@@ -39,7 +39,7 @@ Homepage = "https://github.com/simomistralii/chainlab"
 where = ["src"]
 
 [tool.setuptools.package-data]
-chainlab = ["indexer/schema.sql", "api/web/*.html", "api/web/*.js", "api/web/*.css"]
+chainlab = ["py.typed", "indexer/schema.sql", "api/web/*.html", "api/web/*.js", "api/web/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
