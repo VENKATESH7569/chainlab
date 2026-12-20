@@ -18,8 +18,12 @@ The weak parts are worth stating plainly:
 
 ## Reporting a vulnerability
 
-Open a private security advisory on GitHub, or email the maintainer. Please do
-not open a public issue for a vulnerability that could cost someone funds.
+Use GitHub's private vulnerability reporting: the **Security** tab of this
+repository, then **Report a vulnerability**. If that button is not shown, email
+**iamsimoka@gmail.com** with the subject `[security] chainlab`. Please do not open a
+public issue for a vulnerability that could cost someone funds.
+
+The [shared security policy](https://github.com/simomistralii/.github/blob/main/SECURITY.md) says what happens next.
 
 Include: what you ran, what happened, what you expected, and the version
 (`chainlab --version`). If it involves a transaction, include the raw bytes and
