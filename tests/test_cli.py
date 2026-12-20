@@ -32,13 +32,15 @@ def test_selftest_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert len(payload["checks"]) >= 10
 
 
-def test_chains_lists_all_four(capsys: pytest.CaptureFixture[str]) -> None:
+def test_chains_lists_every_builtin(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["chains", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert {row["chain"] for row in payload["chains"]} == {
         "ethereum",
         "bnb",
         "bitcoin",
+        "litecoin",
+        "dogecoin",
         "solana",
     }
 
@@ -167,10 +169,10 @@ def test_unknown_chain_in_status_is_reported_not_crashed(
 ) -> None:
     from chainlab.errors import ConfigError
 
-    def refuse(chain: str, config: object) -> None:
+    def refuse(chain: str, config: object, specs: object = None) -> None:
         raise ConfigError(f"unknown chain {chain!r}")
 
     monkeypatch.setattr(cli, "create_adapter", refuse)
-    assert cli.main(["status", "--chain", "dogecoin", "--json"]) == 0
+    assert cli.main(["status", "--chain", "no-such-chain", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["chains"][0]["reachable"] is False

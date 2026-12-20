@@ -192,6 +192,8 @@ def test_a_bitcoin_family_chain_is_also_configuration(tmp_path: pathlib.Path) ->
                         "default_endpoint": "http://127.0.0.1:19443",
                         "decimals": 8,
                         "finality_depth": 6,
+                        "address_versions": {"p2pkh": 111, "p2sh": 196},
+                        "bech32_hrp": "rltc",
                         "notes": "litecoind regtest, same adapter as bitcoind",
                     }
                 ]

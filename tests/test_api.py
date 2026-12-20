@@ -93,7 +93,7 @@ def test_missing_parameter_is_a_400(app: ApiApp) -> None:
 
 
 def test_unknown_chain_is_a_404(app: ApiApp) -> None:
-    status, _ = app.handle("GET", "/api/chains/dogecoin/status")
+    status, _ = app.handle("GET", "/api/chains/no-such-chain/status")
     assert status == 404
 
 
@@ -220,7 +220,7 @@ def test_index_route_rejects_put(app: ApiApp) -> None:
 
 
 def test_index_on_unknown_chain(app: ApiApp) -> None:
-    status, _ = app.handle("GET", "/api/index/dogecoin")
+    status, _ = app.handle("GET", "/api/index/no-such-chain")
     assert status == 404
 
 

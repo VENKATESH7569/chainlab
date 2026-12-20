@@ -35,9 +35,18 @@ def _satoshi(value: Any) -> int:
 class BitcoinAdapter(ChainAdapter):
     kind = "bitcoin"
 
-    def __init__(self, spec: ChainSpec, client: JsonRpcClient, network: str = "regtest") -> None:
+    def __init__(
+        self,
+        spec: ChainSpec,
+        client: JsonRpcClient,
+        network: str = "regtest",
+        params: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(spec, client)
         self._network = network
+        # A chain spec's own version bytes (Litecoin, Dogecoin, a fork) beat the
+        # Bitcoin defaults; without them the named network is the answer.
+        self._params = params
 
     @property
     def network(self) -> str:
@@ -53,7 +62,13 @@ class BitcoinAdapter(ChainAdapter):
             allow_nonlocal=config.allow_nonlocal,
         )
         network = config.extra.get("network") or spec.network
-        return cls(spec, client, network=network if network in btc_tx.NETWORKS else "regtest")
+        params = spec.address_params if spec.address_versions else None
+        return cls(
+            spec,
+            client,
+            network=network if network in btc_tx.NETWORKS else "regtest",
+            params=params,
+        )
 
     # -- metadata ---------------------------------------------------------
     def capabilities(self) -> dict[str, str]:
@@ -133,7 +148,7 @@ class BitcoinAdapter(ChainAdapter):
         )
 
     def get_balance(self, address: str) -> Balance:
-        script = btc_tx.address_to_script_pubkey(address, self.network)
+        script = btc_tx.address_to_script_pubkey(address, self.network, self._params)
         result = self.client.call("scantxoutset", "start", [f"addr({address})"])
         if not result or not result.get("success", True):
             raise ValidationError(f"scantxoutset could not scan for {address}")
@@ -159,7 +174,7 @@ class BitcoinAdapter(ChainAdapter):
         return max(0, height - depth + 1)
 
     def get_utxos(self, address: str) -> list[dict[str, Any]]:
-        btc_tx.address_to_script_pubkey(address, self.network)
+        btc_tx.address_to_script_pubkey(address, self.network, self._params)
         result = self.client.call("scantxoutset", "start", [f"addr({address})"])
         unspents = (result or {}).get("unspents") or []
         return [
@@ -182,7 +197,7 @@ class BitcoinAdapter(ChainAdapter):
     def call_readonly(self, target: str, data: str = "", **kwargs: Any) -> ReadOnlyResult:
         """Read a Bitcoin script: its type, its disassembly, its address."""
         try:
-            script = btc_tx.address_to_script_pubkey(target, self.network)
+            script = btc_tx.address_to_script_pubkey(target, self.network, self._params)
         except ValidationError:
             try:
                 script = bytes.fromhex(target)
@@ -196,7 +211,7 @@ class BitcoinAdapter(ChainAdapter):
             output=script.hex(),
             decoded={
                 "type": kind,
-                "address": btc_tx.script_pubkey_to_address(script, self.network),
+                "address": btc_tx.script_pubkey_to_address(script, self.network, self._params),
                 "asm": btc_tx.decode_script(script),
             },
             note="Bitcoin has no read-only contract call; this reads a Bitcoin Script instead",

@@ -9,7 +9,7 @@ endpoints are deliberately absent; you add your own in a config file.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from chainlab.errors import ConfigError
@@ -34,6 +34,12 @@ class ChainSpec:
     chain_id: int | None = None
     finality_depth: int = 0
     notes: str = ""
+    #: Base58 version bytes for a Bitcoin-family chain, keyed p2pkh / p2sh
+    #: (and p2sh2 where a chain has two, like Litecoin's legacy '3' addresses).
+    address_versions: dict[str, int] = field(default_factory=dict)
+    #: bech32 human-readable part ("bc", "ltc", "bcrt"), empty when the chain
+    #: has no segwit addresses at all, which is the case for Dogecoin.
+    bech32_hrp: str = ""
 
     @property
     def is_evm(self) -> bool:
@@ -61,6 +67,20 @@ class ChainSpec:
         chain_id = entry.get("chain_id")
         if chain_id is not None and not isinstance(chain_id, int):
             raise ConfigError(f"chain {entry['key']!r}: chain_id must be an integer")
+        versions = entry.get("address_versions") or {}
+        if not isinstance(versions, Mapping):
+            raise ConfigError(f"chain {entry['key']!r}: address_versions must be an object")
+        try:
+            address_versions = {str(name): int(value) for name, value in versions.items()}
+        except (TypeError, ValueError) as exc:
+            raise ConfigError(
+                f"chain {entry['key']!r}: address_versions values must be integers"
+            ) from exc
+        if kind == BITCOIN and not address_versions:
+            raise ConfigError(
+                f"chain {entry['key']!r} is kind bitcoin but declares no address_versions; "
+                "p2pkh and p2sh version bytes are what make its addresses decodable"
+            )
         try:
             decimals = int(entry["decimals"])
             finality_depth = int(entry.get("finality_depth", 0))
@@ -79,7 +99,19 @@ class ChainSpec:
             chain_id=chain_id,
             finality_depth=finality_depth,
             notes=str(entry.get("notes", "")),
+            address_versions=address_versions,
+            bech32_hrp=str(entry.get("bech32_hrp", "")),
         )
+
+    @property
+    def address_params(self) -> dict[str, Any]:
+        """The Bitcoin-family parameters, in the shape the script codec wants."""
+        return {
+            "p2pkh": self.address_versions.get("p2pkh"),
+            "p2sh": self.address_versions.get("p2sh"),
+            "p2sh2": self.address_versions.get("p2sh2"),
+            "hrp": self.bech32_hrp,
+        }
 
 
 CHAIN_SPECS: dict[str, ChainSpec] = {
@@ -117,6 +149,39 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         decimals=8,
         finality_depth=6,
         notes="Bitcoin Core regtest; scripts only, no general smart contracts",
+        address_versions={"p2pkh": 0x6F, "p2sh": 0xC4},
+        bech32_hrp="bcrt",
+    ),
+    "litecoin": ChainSpec(
+        key="litecoin",
+        kind=BITCOIN,
+        name="Litecoin",
+        symbol="LTC",
+        network="mainnet",
+        default_endpoint="http://127.0.0.1:9332",
+        decimals=8,
+        finality_depth=6,
+        notes=(
+            "litecoind speaks the same RPC as bitcoind; no litecoind ran on this "
+            "machine, so the parameters come from Litecoin's chainparams, not a live node"
+        ),
+        address_versions={"p2pkh": 0x30, "p2sh": 0x32, "p2sh2": 0x05},
+        bech32_hrp="ltc",
+    ),
+    "dogecoin": ChainSpec(
+        key="dogecoin",
+        kind=BITCOIN,
+        name="Dogecoin",
+        symbol="DOGE",
+        network="mainnet",
+        default_endpoint="http://127.0.0.1:22555",
+        decimals=8,
+        finality_depth=6,
+        notes=(
+            "dogecoind speaks the same RPC as bitcoind; Dogecoin has no segwit, so "
+            "no bech32 addresses and no P2WPKH spends here"
+        ),
+        address_versions={"p2pkh": 0x1E, "p2sh": 0x16},
     ),
     "solana": ChainSpec(
         key="solana",

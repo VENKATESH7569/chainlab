@@ -12,7 +12,7 @@ signed transaction byte for byte.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from chainlab.crypto import base58, bech32, secp256k1
@@ -28,6 +28,10 @@ NETWORKS: dict[str, dict[str, object]] = {
     "testnet": {"p2pkh": 0x6F, "p2sh": 0xC4, "hrp": "tb"},
     "regtest": {"p2pkh": 0x6F, "p2sh": 0xC4, "hrp": "bcrt"},
 }
+
+#: Version bytes are chain parameters, not constants: Litecoin's p2pkh is 0x30
+#: and Dogecoin's is 0x1E, and neither is Bitcoin's. A chain spec supplies them
+#: as a dict with p2pkh / p2sh / (optional) p2sh2 / hrp.
 
 OPCODES: dict[int, str] = {
     0x00: "OP_0",
@@ -216,13 +220,34 @@ def classify_script(script: bytes) -> str:
     return "nonstandard"
 
 
-def address_to_script_pubkey(address: str, network: str = "regtest") -> bytes:
-    params: dict[str, object] | None = NETWORKS.get(network)
-    if params is None:
-        raise ValidationError(f"unknown network {network!r}")
+def network_params(
+    network: str = "regtest", params: Mapping[str, object] | None = None
+) -> dict[str, object]:
+    """Resolve the version bytes to use: explicit parameters win over a name."""
+    if params is not None:
+        resolved = dict(params)
+    else:
+        known = NETWORKS.get(network)
+        if known is None:
+            raise ValidationError(f"unknown network {network!r}")
+        resolved = dict(known)
+    if resolved.get("p2pkh") is None or resolved.get("p2sh") is None:
+        raise ValidationError(
+            "address parameters need p2pkh and p2sh version bytes; "
+            "a Bitcoin-family chain declares them in its chain spec"
+        )
+    resolved.setdefault("hrp", "")
+    resolved.setdefault("p2sh2", None)
+    return resolved
+
+
+def address_to_script_pubkey(
+    address: str, network: str = "regtest", params: Mapping[str, object] | None = None
+) -> bytes:
+    resolved = network_params(network, params)
     text = address.strip()
-    hrp = str(params["hrp"])
-    if text.lower().startswith(hrp + "1"):
+    hrp = str(resolved.get("hrp") or "")
+    if hrp and text.lower().startswith(hrp + "1"):
         decoded_hrp, version, program = bech32.decode_segwit(text)
         if decoded_hrp != hrp:
             raise ValidationError(f"address {address!r} is not a {network} address")
@@ -237,28 +262,32 @@ def address_to_script_pubkey(address: str, network: str = "regtest") -> bytes:
     if len(payload) != 21:
         raise ValidationError(f"address {address!r} is not a 21-byte base58check payload")
     version, body = payload[0], payload[1:]
-    if version == int(str(params["p2pkh"])):
+    if version == int(str(resolved["p2pkh"])):
         return p2pkh_script(body)
-    if version == int(str(params["p2sh"])):
+    if version in {int(str(resolved["p2sh"])), int(str(resolved["p2sh2"] or -1))}:
         return p2sh_script(body)
     raise ValidationError(f"address {address!r} has version {version}, not valid for {network}")
 
 
-def script_pubkey_to_address(script: bytes, network: str = "regtest") -> str | None:
-    params: dict[str, object] | None = NETWORKS.get(network)
-    if params is None:
-        raise ValidationError(f"unknown network {network!r}")
+def script_pubkey_to_address(
+    script: bytes, network: str = "regtest", params: Mapping[str, object] | None = None
+) -> str | None:
+    resolved = network_params(network, params)
+    hrp = str(resolved.get("hrp") or "")
     kind = classify_script(script)
     if kind == "p2pkh":
-        return base58.encode_check(bytes([int(str(params["p2pkh"]))]) + script[3:23])
+        return base58.encode_check(bytes([int(str(resolved["p2pkh"]))]) + script[3:23])
     if kind == "p2sh":
-        return base58.encode_check(bytes([int(str(params["p2sh"]))]) + script[2:22])
+        return base58.encode_check(bytes([int(str(resolved["p2sh"]))]) + script[2:22])
+    if kind in {"p2wpkh", "p2wsh", "p2tr"} and not hrp:
+        # Dogecoin has no segwit: a witness program has no address form there.
+        return None
     if kind == "p2wpkh":
-        return bech32.encode_segwit(str(params["hrp"]), 0, script[2:22])
+        return bech32.encode_segwit(hrp, 0, script[2:22])
     if kind == "p2wsh":
-        return bech32.encode_segwit(str(params["hrp"]), 0, script[2:34])
+        return bech32.encode_segwit(hrp, 0, script[2:34])
     if kind == "p2tr":
-        return bech32.encode_segwit(str(params["hrp"]), 1, script[2:34])
+        return bech32.encode_segwit(hrp, 1, script[2:34])
     return None
 
 
