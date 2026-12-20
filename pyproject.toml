@@ -56,6 +56,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 # Scripts adjust sys.path before importing the package, and tests hold long
 # JSON expectations inline; neither is worth contorting to satisfy the linter.
 "scripts/*.py" = ["E402", "E501"]
+"tools/*.py" = ["E402", "E501"]
 "tests/*.py" = ["E501"]
 
 [tool.mypy]

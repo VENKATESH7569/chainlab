@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="530" viewBox="0 0 1180 530" role="img" aria-label="How fast chainlab&#x27;s pure-Python primitives are">
+<title>How fast chainlab&#x27;s pure-Python primitives are</title>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#070b16"/><stop offset="1" stop-color="#0f1830"/></linearGradient>
+<pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#16223d" stroke-width="1"/></pattern>
+<linearGradient id="beam" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1180" height="530" rx="18" fill="url(#bg)"/>
+<rect width="1180" height="530" rx="18" fill="url(#grid)" opacity=".6"/>
+<g font-family="-apple-system, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<text x="40" y="50" font-size="24" fill="#eef2ff" font-weight="700">Pure Python, measured</text>
+<text x="40" y="76" font-size="13" fill="#97a3c2">Median per call, log scale · CPython 3.13.18 · Intel(R) Xeon(R) Processor @ 2.10GHz</text>
+<line x1="330.0" y1="102" x2="330.0" y2="490" stroke="#16223d"/>
+<text x="330" y="508" font-size="11" fill="#5d6a8c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">1 µs</text>
+<line x1="470.0" y1="102" x2="470.0" y2="490" stroke="#16223d"/>
+<text x="470" y="508" font-size="11" fill="#5d6a8c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">10 µs</text>
+<line x1="610.0" y1="102" x2="610.0" y2="490" stroke="#16223d"/>
+<text x="610" y="508" font-size="11" fill="#5d6a8c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">100 µs</text>
+<line x1="750.0" y1="102" x2="750.0" y2="490" stroke="#16223d"/>
+<text x="750" y="508" font-size="11" fill="#5d6a8c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">1 ms</text>
+<line x1="890.0" y1="102" x2="890.0" y2="490" stroke="#16223d"/>
+<text x="890" y="508" font-size="11" fill="#5d6a8c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">10 ms</text>
+<line x1="1030.0" y1="102" x2="1030.0" y2="490" stroke="#16223d"/>
+<text x="1030" y="508" font-size="11" fill="#5d6a8c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">100 ms</text>
+<text x="316" y="127" font-size="13" fill="#eef2ff" text-anchor="end">keccak-256 of 1 KiB</text>
+<rect x="330" y="110" width="499.7" height="24" rx="6" fill="#22d3ee" fill-opacity=".85"/>
+<text x="837.73" y="127" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">3.71 ms</text>
+<text x="316" y="163" font-size="13" fill="#eef2ff" text-anchor="end">RLP encode a 9-field list</text>
+<rect x="330" y="146" width="91.6" height="24" rx="6" fill="#34d399" fill-opacity=".85"/>
+<text x="429.585" y="163" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">4.5 µs</text>
+<text x="316" y="199" font-size="13" fill="#eef2ff" text-anchor="end">ABI encode (address, uint256[3], string)</text>
+<rect x="330" y="182" width="377.9" height="24" rx="6" fill="#34d399" fill-opacity=".85"/>
+<text x="715.934" y="199" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">500.6 µs</text>
+<text x="316" y="235" font-size="13" fill="#eef2ff" text-anchor="end">bech32 P2WPKH address</text>
+<rect x="330" y="218" width="198.7" height="24" rx="6" fill="#34d399" fill-opacity=".85"/>
+<text x="536.678" y="235" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">26.2 µs</text>
+<text x="316" y="271" font-size="13" fill="#eef2ff" text-anchor="end">secp256k1 sign (RFC 6979)</text>
+<rect x="330" y="254" width="532.2" height="24" rx="6" fill="#a78bfa" fill-opacity=".85"/>
+<text x="870.247" y="271" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">6.34 ms</text>
+<text x="316" y="307" font-size="13" fill="#eef2ff" text-anchor="end">secp256k1 verify</text>
+<rect x="330" y="290" width="576.0" height="24" rx="6" fill="#a78bfa" fill-opacity=".85"/>
+<text x="913.961" y="307" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">13.00 ms</text>
+<text x="316" y="343" font-size="13" fill="#eef2ff" text-anchor="end">ed25519 sign</text>
+<rect x="330" y="326" width="491.8" height="24" rx="6" fill="#a78bfa" fill-opacity=".85"/>
+<text x="829.821" y="343" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">3.26 ms</text>
+<text x="316" y="379" font-size="13" fill="#eef2ff" text-anchor="end">ed25519 verify</text>
+<rect x="330" y="362" width="500.0" height="24" rx="6" fill="#a78bfa" fill-opacity=".85"/>
+<text x="838.02" y="379" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">3.73 ms</text>
+<text x="316" y="415" font-size="13" fill="#eef2ff" text-anchor="end">EIP-1559 transfer, signed</text>
+<rect x="330" y="398" width="538.9" height="24" rx="6" fill="#fbbf24" fill-opacity=".85"/>
+<text x="876.868" y="415" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">7.06 ms</text>
+<text x="316" y="451" font-size="13" fill="#eef2ff" text-anchor="end">Solana transfer, compiled and signed</text>
+<rect x="330" y="434" width="516.9" height="24" rx="6" fill="#fbbf24" fill-opacity=".85"/>
+<text x="854.943" y="451" font-size="12" fill="#97a3c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">4.93 ms</text>
+</g>
+</svg>

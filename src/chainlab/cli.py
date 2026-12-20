@@ -108,15 +108,41 @@ def cmd_chains(args: argparse.Namespace) -> int:
 def cmd_status(args: argparse.Namespace) -> int:
     config = load_config(getattr(args, "config", None), must_exist=True)
     chains = [args.chain] if args.chain else list(config.specs)
-    payload = []
+    payload: list[dict[str, Any]] = []
     for chain in chains:
         try:
             adapter = create_adapter(chain, config.chain(chain), config.specs)
             payload.append({"chain": chain, "reachable": True, "status": adapter.status()})
         except ChainlabError as exc:
             payload.append({"chain": chain, "reachable": False, "error": str(exc)})
-    _print({"chains": payload} if args.json else payload, args.json)
+    if args.json:
+        _print({"chains": payload}, True)
+        return 0
+    rows = []
+    for entry in payload:
+        status = entry.get("status") or {}
+        known = entry["chain"] in config.specs
+        rows.append(
+            {
+                "chain": entry["chain"],
+                "height": status.get("height", status.get("slot", "")),
+                "endpoint": config.chain(entry["chain"]).endpoint.split("://", 1)[-1] if known else "",
+                "network": status.get("network") or (config.specs[entry["chain"]].network if known else ""),
+                "state": "ok" if entry["reachable"] else _short_error(entry.get("error", "")),
+            }
+        )
+    _print(rows, False)
     return 0
+
+
+def _short_error(message: str) -> str:
+    if "Connection refused" in message or "cannot reach" in message:
+        return "node not running"
+    if "not on this machine" in message:
+        return "refused: not local"
+    if "hosted blockchain API" in message:
+        return "refused: hosted provider"
+    return message[:60]
 
 
 def cmd_balance(args: argparse.Namespace) -> int:

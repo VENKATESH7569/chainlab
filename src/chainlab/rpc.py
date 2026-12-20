@@ -10,7 +10,7 @@ the endpoint is checked against :func:`check_endpoint`, which refuses:
   ``allow_nonlocal`` (for a node on another box in your own network).
 
 That check is the whole "no third-party services" rule in one place, and
-``tests/test_policy.py`` exercises it.
+``tests/test_config_and_rpc.py`` and ``tests/test_no_third_party.py`` exercise it.
 """
 
 from __future__ import annotations

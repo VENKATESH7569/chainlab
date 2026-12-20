@@ -1,0 +1,62 @@
+{
+  "note": "Median microseconds per call, from tools/bench.py. Pure Python, no C extensions.",
+  "chainlab_version": "0.2.0",
+  "python": "3.13.18",
+  "implementation": "CPython",
+  "platform": "Linux x86_64",
+  "processor": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "date": "2026-12-20",
+  "repeats": 7,
+  "results": [
+    {
+      "group": "hash",
+      "operation": "keccak-256 of 1 KiB",
+      "median_us": 3711.06
+    },
+    {
+      "group": "encode",
+      "operation": "RLP encode a 9-field list",
+      "median_us": 4.51
+    },
+    {
+      "group": "encode",
+      "operation": "ABI encode (address, uint256[3], string)",
+      "median_us": 500.64
+    },
+    {
+      "group": "encode",
+      "operation": "bech32 P2WPKH address",
+      "median_us": 26.25
+    },
+    {
+      "group": "sign",
+      "operation": "secp256k1 sign (RFC 6979)",
+      "median_us": 6335.21
+    },
+    {
+      "group": "sign",
+      "operation": "secp256k1 verify",
+      "median_us": 13001.96
+    },
+    {
+      "group": "sign",
+      "operation": "ed25519 sign",
+      "median_us": 3258.42
+    },
+    {
+      "group": "sign",
+      "operation": "ed25519 verify",
+      "median_us": 3728.83
+    },
+    {
+      "group": "transaction",
+      "operation": "EIP-1559 transfer, signed",
+      "median_us": 7064.05
+    },
+    {
+      "group": "transaction",
+      "operation": "Solana transfer, compiled and signed",
+      "median_us": 4925.46
+    }
+  ]
+}

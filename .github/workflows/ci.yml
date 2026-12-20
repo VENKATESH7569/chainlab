@@ -28,9 +28,11 @@ jobs:
       - name: "Unit tests (no network: the suite blocks sockets)"
         run: python -m pytest --cov=chainlab --cov-report=term-missing --cov-fail-under=80
       - name: Lint
-        run: ruff check src tests scripts
+        run: ruff check src tests scripts tools
       - name: Types
         run: mypy
+      - name: "Figures are drawn from the code (tools/figures.py --check)"
+        run: python tools/figures.py --check
 
   vectors:
     name: published vectors, offline

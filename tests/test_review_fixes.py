@@ -432,3 +432,28 @@ def test_block_ids_are_heights_or_hashes(text: str, expected: object) -> None:
 def test_other_block_ids_are_refused_before_reaching_a_node(text: str) -> None:
     with pytest.raises(ValidationError):
         parse_block_id(text)
+
+
+# -- Bitcoin script ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "script",
+    [bytes([0x4C]), bytes([0x4C, 5, 1, 2]), bytes([0x4D, 1]), bytes([0x4E, 0xFF, 0xFF, 0xFF, 0xFF, 0])],
+)
+def test_a_truncated_pushdata_is_reported_not_read_past(script: bytes) -> None:
+    from chainlab.tx.btc_tx import decode_script
+
+    items = decode_script(script)
+    assert items and items[-1].startswith("<truncated")
+
+
+def test_uncompressed_p2pk_is_recognised() -> None:
+    from chainlab.tx.btc_tx import classify_script
+
+    # the output script of the genesis coinbase
+    genesis = bytes.fromhex(
+        "4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f355"
+        "04e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac"
+    )
+    assert classify_script(genesis) == "p2pk"
