@@ -101,7 +101,7 @@ def _processor() -> str:
             if line.startswith("model name"):
                 return line.split(":", 1)[1].strip()
     except OSError:
-        pass
+        pass  # no /proc on macOS or Windows: fall back to what platform reports
     return platform.processor() or "unknown"
 
 

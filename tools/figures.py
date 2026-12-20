@@ -85,9 +85,11 @@ def _open(width: int, height: int, label: str) -> list[str]:
             f'<stop offset="0" stop-color="{CYAN}"/><stop offset="1" stop-color="{VIOLET}"/>'
             "</linearGradient>"
         ),
-        '<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">'
-        '<feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/>'
-        '<feMergeNode in="SourceGraphic"/></feMerge></filter>',
+        (
+            '<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">'
+            '<feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/>'
+            '<feMergeNode in="SourceGraphic"/></feMerge></filter>'
+        ),
         "</defs>",
         f'<rect width="{width}" height="{height}" rx="18" fill="url(#bg)"/>',
         f'<rect width="{width}" height="{height}" rx="18" fill="url(#grid)" opacity=".6"/>',
