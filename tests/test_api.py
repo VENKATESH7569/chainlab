@@ -228,3 +228,43 @@ def test_root_path_with_trailing_slash(app: ApiApp) -> None:
     status, payload = app.handle("GET", "/")
     assert status == 200
     assert payload[0] == "html"
+
+
+def test_token_routes_read_the_index(app: ApiApp, tmp_path) -> None:
+    from chainlab.indexer.db import Database
+    from chainlab.indexer.indexer import Indexer
+    from tests.test_tokens import COLLECTION, MULTI, TOKEN, TokenFakeAdapter
+
+    # The app reads its own configured database, so index into that one.
+    db = Database(app.config.database)
+    Indexer(db, TokenFakeAdapter(blocks=3)).index_range()
+    db.close()
+
+    status, payload = app.handle("GET", "/api/analysis/ethereum/tokens")
+    assert status == 200
+    assert {item["standard"] for item in payload["tokens"]} == {"erc20", "erc721", "erc1155"}
+    assert {item["address"] for item in payload["registry"]} == {TOKEN, COLLECTION, MULTI}
+
+    status, payload = app.handle(
+        "GET", "/api/analysis/ethereum/token-transfers", {"token": [COLLECTION]}
+    )
+    assert status == 200
+    assert len(payload["transfers"]) == 2
+
+    status, payload = app.handle(
+        "GET", "/api/analysis/ethereum/token-balances", {"token": [TOKEN]}
+    )
+    assert status == 200
+    assert {holder["balance"] for holder in payload["holders"]} == {"1000", "-1000"}
+
+    status, payload = app.handle("GET", "/api/analysis/ethereum/nft", {"token": [COLLECTION]})
+    assert status == 200
+    assert [(item["token_id"], item["owner"]) for item in payload["tokens"]] == [
+        ("1", "0x" + "33" * 20)
+    ]
+
+
+def test_token_route_reports_a_missing_token(app: ApiApp, tmp_path) -> None:
+    status, payload = app.handle("GET", "/api/analysis/ethereum/token-balances")
+    assert status == 400
+    assert "token" in payload["error"]["message"]

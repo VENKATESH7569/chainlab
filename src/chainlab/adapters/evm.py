@@ -14,9 +14,20 @@ from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedLog, Nor
 from chainlab.chains import ChainSpec
 from chainlab.config import ChainConfig
 from chainlab.crypto import secp256k1
+from chainlab.crypto.keccak import keccak_256
 from chainlab.errors import CapabilityError, RpcError, ValidationError
 from chainlab.models import Balance, Block, HistoryEntry, ReadOnlyResult, Transaction
 from chainlab.rpc import JsonRpcClient
+from chainlab.tokens import (
+    ERC165_ID,
+    ERC721,
+    ERC721_ID,
+    ERC1155_ID,
+    TokenInfo,
+    TokenTransfer,
+    classify_log,
+    standard_from_interface_ids,
+)
 from chainlab.units import format_units
 
 RECEIPT_BATCH = 40
@@ -294,4 +305,99 @@ class EvmAdapter(ChainAdapter):
                         data=log.get("data", "0x"),
                     )
                 )
-        return BlockBundle(block=block, transactions=tuple(transactions), logs=tuple(logs))
+        transfers: list[TokenTransfer] = []
+        for log in logs:
+            transfers.extend(
+                classify_log(
+                    txid=log.txid,
+                    log_index=log.log_index,
+                    address=log.address,
+                    topics=log.topics,
+                    data=log.data,
+                )
+            )
+        return BlockBundle(
+            block=block,
+            transactions=tuple(transactions),
+            logs=tuple(logs),
+            token_transfers=tuple(transfers),
+        )
+
+    # -- tokens -----------------------------------------------------------
+    def _static_call(self, address: str, signature: str, words: Sequence[int] = ()) -> str | None:
+        """A read-only call that returns raw hex, or None when the contract
+        does not implement it. Reverting is the normal answer here: a token
+        that has no symbol() is not an error, it is a token without a symbol."""
+        data = "0x" + keccak_256(signature.encode("ascii")).hex()[:8]
+        for word in words:
+            data += word.to_bytes(32, "big").hex()
+        try:
+            return str(self.client.call("eth_call", {"to": address, "data": data}, "latest"))
+        except RpcError:
+            return None
+
+    def _uint_call(self, address: str, signature: str, words: Sequence[int] = ()) -> int | None:
+        output = self._static_call(address, signature, words)
+        if not output or output == "0x" or len(output) < 66:
+            return None
+        return int(output[2:66], 16)
+
+    def _string_call(self, address: str, signature: str) -> str | None:
+        output = self._static_call(address, signature)
+        if not output or len(output) < 130:
+            return None
+        raw = bytes.fromhex(output[2:])
+        offset = int.from_bytes(raw[0:32], "big")
+        if offset + 32 > len(raw):
+            return None
+        length = int.from_bytes(raw[offset : offset + 32], "big")
+        text = raw[offset + 32 : offset + 32 + length]
+        try:
+            return text.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+    def token_metadata(self, address: str) -> TokenInfo | None:
+        """Ask the contract what it is: ERC-165 for the standard, then its own
+        metadata. Nothing here guesses a standard from an event shape."""
+        target = secp256k1.validate_address(address)
+        supported = {
+            interface: self._uint_call(target, "supportsInterface(bytes4)", [int(interface, 16) << 224])
+            == 1
+            for interface in (ERC165_ID, ERC721_ID, ERC1155_ID)
+        }
+        decimals = self._uint_call(target, "decimals()")
+        symbol = self._string_call(target, "symbol()")
+        name = self._string_call(target, "name()")
+        supply = self._uint_call(target, "totalSupply()")
+        standard = standard_from_interface_ids(supported, decimals=decimals)
+        if standard == "unknown" and symbol is None and name is None and decimals is None:
+            return None
+        extra: dict[str, Any] = {"erc165": {key: value for key, value in supported.items() if value}}
+        if standard == ERC721 and supply is None:
+            extra["note"] = "ERC-721 without totalSupply(); the index counts mint events instead"
+        return TokenInfo(
+            address=target,
+            standard=standard,
+            symbol=symbol,
+            name=name,
+            decimals=decimals,
+            total_supply=None if supply is None else str(supply),
+            source="node (eth_call)",
+            extra=extra,
+        )
+
+    def token_uri(self, address: str, token_id: int) -> str | None:
+        """baseURI + id for an ERC-721, or None when the contract has no metadata."""
+        output = self._static_call(secp256k1.validate_address(address), "tokenURI(uint256)", [token_id])
+        if not output or len(output) < 130:
+            return None
+        raw = bytes.fromhex(output[2:])
+        offset = int.from_bytes(raw[0:32], "big")
+        if offset + 32 > len(raw):
+            return None
+        length = int.from_bytes(raw[offset : offset + 32], "big")
+        try:
+            return raw[offset + 32 : offset + 32 + length].decode("utf-8")
+        except UnicodeDecodeError:
+            return None

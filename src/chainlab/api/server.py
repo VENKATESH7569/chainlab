@@ -201,7 +201,29 @@ class ApiApp:
                 if topic == "tx-counts":
                     return 200, {"chain": chain, "days": analytics.transaction_counts(db, chain)}
                 if topic == "tokens":
-                    return 200, analytics.token_transfer_summary(db, chain, self._optional(query, "token"))
+                    tokens = analytics.token_transfer_summary(db, chain, self._optional(query, "token"))
+                    tokens["registry"] = analytics.token_registry(db, chain)
+                    return 200, tokens
+                if topic == "token-transfers":
+                    return 200, {
+                        "chain": chain,
+                        "transfers": analytics.token_transfers(
+                            db,
+                            chain,
+                            token=self._optional(query, "token"),
+                            address=self._optional(query, "address"),
+                            token_id=self._optional(query, "token_id"),
+                            limit=int(self._param(query, "limit", default="50")),
+                        ),
+                    }
+                if topic == "token-balances":
+                    token = self._param(query, "token")
+                    return 200, analytics.token_balances(db, chain, token)
+                if topic == "nft":
+                    token = self._param(query, "token")
+                    return 200, analytics.nft_owners(
+                        db, chain, token, token_id=self._optional(query, "token_id")
+                    )
                 if topic == "events":
                     return 200, {
                         "chain": chain,

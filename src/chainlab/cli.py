@@ -208,6 +208,26 @@ def cmd_analysis(args: argparse.Namespace) -> int:
             payload = {"days": analytics.transaction_counts(db, args.chain)}
         elif args.topic == "tokens":
             payload = analytics.token_transfer_summary(db, args.chain, args.token)
+            payload["registry"] = analytics.token_registry(db, args.chain)
+        elif args.topic == "token-transfers":
+            payload = {
+                "transfers": analytics.token_transfers(
+                    db,
+                    args.chain,
+                    token=args.token,
+                    address=args.address,
+                    token_id=args.token_id,
+                    limit=args.limit,
+                )
+            }
+        elif args.topic == "token-balances":
+            if not args.token:
+                raise SystemExit("token-balances needs --token")
+            payload = analytics.token_balances(db, args.chain, args.token, limit=args.limit)
+        elif args.topic == "nft":
+            if not args.token:
+                raise SystemExit("nft needs --token (the collection contract)")
+            payload = analytics.nft_owners(db, args.chain, args.token, token_id=args.token_id)
         elif args.topic == "events":
             payload = {
                 "events": analytics.contract_events(db, args.chain, address=args.address, topic0=args.topic0)
@@ -355,11 +375,24 @@ def build_parser() -> argparse.ArgumentParser:
     analysis = with_json(sub.add_parser("analysis", help="query the local index"))
     analysis.add_argument(
         "topic",
-        choices=["overview", "address", "balance-history", "tx-counts", "tokens", "events", "top"],
+        choices=[
+            "overview",
+            "address",
+            "balance-history",
+            "tx-counts",
+            "tokens",
+            "token-transfers",
+            "token-balances",
+            "nft",
+            "events",
+            "top",
+        ],
     )
     analysis.add_argument("--chain", required=True)
     analysis.add_argument("--address")
     analysis.add_argument("--token")
+    analysis.add_argument("--token-id", dest="token_id")
+    analysis.add_argument("--limit", type=int, default=50)
     analysis.add_argument("--topic0")
     analysis.set_defaults(func=cmd_analysis)
 

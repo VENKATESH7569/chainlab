@@ -134,15 +134,21 @@ the split.
 | Bitcoin signing and broadcast | built and signed a P2WPKH spend with chainlab's own code, the node accepted it, txid matched |
 | Solana message + signature bytes | byte-identical to `solders` (not a dependency) for the same inputs |
 | Solana adapter parsing and normalisation | against **recorded JSON-RPC shapes**; no validator ran here (1 GB of RAM), so these fixtures are written, not captured, and the file says so |
-| Indexer, analysis queries, API routes, CLI | 254 offline tests with sockets blocked |
+| Indexer, analysis queries, API routes, CLI | 276 offline tests with sockets blocked |
+| ERC-20, ERC-721, ERC-1155 in the index | three real contracts deployed to anvil, transfers decoded from their logs, registry filled by asking each contract with ERC-165 (`scripts/devnet_lifecycle.py`) |
+| NFT + marketplace lifecycle | mint to the cap, list, buy, cancel on anvil, with the creator royalty, the platform fee and the seller proceeds checked to the wei, and every failure path asserted by revert string |
+| Deployed code matches the artifacts | `scripts/verify_contracts.py`: runtime bytecode compared with immutable slots masked, plus the constructor state read back. Not source verification, and it says so |
+| SPL token transfers | parsed from the documented `jsonParsed` instruction shapes and tested against those; no validator ran here, and a bare `transfer` (no mint in the instruction) is skipped rather than filed under an empty token |
 | Reorg detection and repair | a real `evm_revert` reorg on anvil and a real `invalidateblock` reorg on regtest, both corrected: orphaned rows deleted, replacement rows indexed, one reorg event each (`scripts/live_reorg_check.py`) |
 | Finality | read from the node where it exposes it (`finalized` block tag, `finalized` commitment), otherwise height minus the chain's finality depth; the regtest run reported a finalized height 5 blocks behind the tip |
 | Crypto and transaction encoders | published vectors: EIP-155, BIP143, RFC 8032, BIP-173, BIP-350, Keccak, RIPEMD-160, RLP (`chainlab selftest`) |
 | `docker compose up` | **not run here.** The compose file is validated as YAML and every service has a health check, but no Docker exists on the build machine, so it is documented, not proven |
 | A mainnet node | **not run here.** The code path is the same; the machine is not |
 
-`docs/verification.md` records the exact commands and the outputs of the two
-live runs, so you can repeat them.
+`docs/verification.md` records the exact commands and the outputs of every
+live run, so you can repeat them. The example contracts under `contracts/`
+are **unaudited teaching code, devnet only**: read
+[contracts/README.md](contracts/README.md) before doing anything with them.
 
 ## Architecture
 
@@ -153,6 +159,7 @@ your machine
 │   ├── endpoint policy      local only, no hosted providers, no explorers
 │   ├── adapters             evm · bitcoin · solana  (one interface)
 │   ├── indexer → SQLite     blocks, transactions, outputs, logs, token transfers
+│   ├── tokens               ERC-20 · ERC-721 · ERC-1155 · SPL, with a registry
 │   ├── analysis             address activity, balance history, daily counts, events
 │   ├── contract toolkit     deploy · call · events (EVM), invoke (Solana)
 │   ├── local signing        secp256k1 (RFC 6979) · ed25519, pure Python
@@ -257,11 +264,31 @@ Endpoints are listed in [docs/api.md](docs/api.md). The routing function is
 tested without opening a socket, so the API's behaviour is covered by the same
 offline suite as everything else.
 
+## Example contracts
+
+`contracts/` holds five small Solidity contracts (ERC-20, ERC-721 with
+metadata and an EIP-2981 royalty, ERC-1155, a fixed-price sale, and a
+marketplace with royalties and a capped fee) and the scripts that deploy,
+drive and verify them on a devnet.
+
+**They are unaudited teaching contracts.** Not audited, not upgradeable, not
+deployed to any mainnet by this project, and not something to sell anything
+with. A bug in a contract that holds value is somebody else's money, and a real
+launch needs an independent audit and legal advice first.
+[contracts/README.md](contracts/README.md) says all of it, and what the flow
+does and does not prove.
+
+```bash
+anvil --port 8545 --chain-id 31337 &
+python scripts/devnet_lifecycle.py   # 51 checks: mint, list, buy, cancel, failures
+python scripts/verify_contracts.py   # deployed code against the artifacts
+```
+
 ## Testing
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest          # 247 tests, sockets blocked in every one
+python -m pytest          # 276 tests, sockets blocked in every one
 chainlab selftest         # 16 published vectors, no node needed
 ruff check src tests scripts
 mypy

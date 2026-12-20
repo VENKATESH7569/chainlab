@@ -20,6 +20,13 @@ from chainlab.config import ChainConfig
 from chainlab.errors import CapabilityError, RpcError, ValidationError
 from chainlab.models import Balance, Block, HistoryEntry, ReadOnlyResult, Transaction
 from chainlab.rpc import JsonRpcClient
+from chainlab.tokens import (
+    SPL_NFT,
+    SPL_TOKEN,
+    TokenInfo,
+    TokenTransfer,
+    spl_transfers_from_instructions,
+)
 from chainlab.tx import sol_tx
 from chainlab.units import format_units
 
@@ -327,6 +334,7 @@ class SolanaAdapter(ChainAdapter):
             tx_count=len(payload.get("transactions") or []),
         )
         transactions: list[NormalizedTransaction] = []
+        token_transfers: list[TokenTransfer] = []
         for entry in payload.get("transactions") or []:
             transaction = entry.get("transaction") or {}
             meta = entry.get("meta") or {}
@@ -347,6 +355,13 @@ class SolanaAdapter(ChainAdapter):
                     info = parsed.get("info") or {}
                     if info.get("source") and info.get("destination"):
                         transfers.append((info["destination"], int(info.get("lamports", 0))))
+            spl = spl_transfers_from_instructions(message.get("instructions") or ())
+            for inner in meta.get("innerInstructions") or ():
+                spl.extend(
+                    spl_transfers_from_instructions((inner or {}).get("instructions") or ())
+                )
+            for position, movement in enumerate(spl):
+                token_transfers.append(movement.as_transfer(txid=signatures[0], log_index=position))
             transactions.append(
                 NormalizedTransaction(
                     txid=signatures[0],
@@ -361,4 +376,47 @@ class SolanaAdapter(ChainAdapter):
                     extra={"err": meta.get("err"), "log_count": len(meta.get("logMessages") or [])},
                 )
             )
-        return BlockBundle(block=block, transactions=tuple(transactions))
+        return BlockBundle(
+            block=block,
+            transactions=tuple(transactions),
+            token_transfers=tuple(token_transfers),
+        )
+
+    # -- tokens -----------------------------------------------------------
+    def token_metadata(self, address: str) -> TokenInfo | None:
+        """Read a mint account: decimals and supply come from the node.
+
+        A mint with zero decimals and a supply of one is an NFT by SPL
+        convention, and that is all this claims: the name, symbol and image of a
+        Metaplex-style NFT live in a separate metadata account owned by the
+        Metaplex program, and this adapter does not fetch them. The README says
+        so rather than showing a blank name as if the token had none.
+        """
+        try:
+            payload = self.client.call("getAccountInfo", address, {"encoding": "jsonParsed"})
+        except RpcError:
+            return None
+        value = (payload or {}).get("value") or {}
+        data = value.get("data")
+        if not isinstance(data, dict):
+            return None
+        parsed = data.get("parsed") or {}
+        info = parsed.get("info") or {}
+        if data.get("program") != "spl-token" or not info:
+            return None
+        decimals = int(info.get("decimals", 0))
+        supply = str(info.get("supply", "0"))
+        standard = SPL_NFT if decimals == 0 and supply == "1" else SPL_TOKEN
+        return TokenInfo(
+            address=address,
+            standard=standard,
+            symbol=None,
+            name=None,
+            decimals=decimals,
+            total_supply=supply,
+            source="node (getAccountInfo jsonParsed)",
+            extra={
+                "mint_authority": info.get("mintAuthority"),
+                "note": "Metaplex metadata is a separate account this adapter does not read",
+            },
+        )

@@ -11,6 +11,7 @@ from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedLog, Nor
 from chainlab.chains import get_chain_spec
 from chainlab.errors import RpcError
 from chainlab.models import Balance, Block, Transaction
+from chainlab.tokens import ERC20, TokenInfo, classify_log
 
 
 @dataclass
@@ -159,4 +160,28 @@ class FakeAdapter(ChainAdapter):
             if height == 2
             else ()
         )
-        return BlockBundle(block=block, transactions=(transaction,), logs=logs)
+        transfers = tuple(
+            transfer
+            for log in logs
+            for transfer in classify_log(
+                txid=log.txid,
+                log_index=log.log_index,
+                address=log.address,
+                topics=log.topics,
+                data=log.data,
+            )
+        )
+        return BlockBundle(
+            block=block, transactions=(transaction,), logs=logs, token_transfers=transfers
+        )
+
+    def token_metadata(self, address: str) -> TokenInfo | None:
+        return TokenInfo(
+            address=address,
+            standard=ERC20,
+            symbol="TST",
+            name="Test Token",
+            decimals=18,
+            total_supply=str(1000),
+            source="fake",
+        )

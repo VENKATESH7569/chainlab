@@ -1,0 +1,87 @@
+{
+  "endpoint": "http://127.0.0.1:8545",
+  "verified": true,
+  "contracts": [
+    {
+      "contract": "ChainlabToken",
+      "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "code_bytes": 2175,
+      "code_matches_artifact": true,
+      "immutable_slots_masked": 3,
+      "state": {
+        "name()": "Chainlab Token",
+        "symbol()": "CLB",
+        "decimals()": 18,
+        "cap()": 1000000000000000000000000,
+        "owner()": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+      },
+      "ok": true
+    },
+    {
+      "contract": "ChainlabNFT",
+      "address": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+      "code_bytes": 5083,
+      "code_matches_artifact": true,
+      "immutable_slots_masked": 2,
+      "state": {
+        "name()": "Chainlab Collection",
+        "symbol()": "CLB-NFT",
+        "maxSupply()": 3,
+        "royaltyBps()": 500,
+        "baseURI()": "ipfs://chainlab/",
+        "creator()": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+      },
+      "supports_interface": true,
+      "ok": true
+    },
+    {
+      "contract": "ChainlabMultiToken",
+      "address": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "code_bytes": 6137,
+      "code_matches_artifact": true,
+      "immutable_slots_masked": 3,
+      "state": {
+        "maxSupplyPerId()": 100,
+        "uri()": "ipfs://chainlab/items/{id}.json",
+        "owner()": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+      },
+      "supports_interface": true,
+      "ok": true
+    },
+    {
+      "contract": "FixedPriceSale",
+      "address": "0x8464135c8F25Da09e49BC8782676a84730C318bC",
+      "code_bytes": 2769,
+      "code_matches_artifact": true,
+      "immutable_slots_masked": 16,
+      "state": {
+        "price()": 100000000000000000,
+        "seller()": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "nft()": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512"
+      },
+      "ok": true
+    },
+    {
+      "contract": "SimpleMarketplace",
+      "address": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+      "code_bytes": 3612,
+      "code_matches_artifact": true,
+      "immutable_slots_masked": 0,
+      "state": {
+        "feeBps()": 250,
+        "feeRecipient()": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+        "owner()": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "MAX_FEE_BPS()": 1000
+      },
+      "ok": true
+    }
+  ],
+  "note": "code is compared to the artifact with immutable slots masked; this proves the deployed code is that artifact's runtime code, not that the source matches, which would need an explorer or a reproducible build",
+  "code_hashes": {
+    "ChainlabToken": "0xd2d13702a9865a58ebb43700983ddbdb00c5de6fcee5ce3216107d643dc50eb9",
+    "ChainlabNFT": "0x2cab79eda61c965b7691428a683e5d71c8ae543372f205829797bcd3ae7da349",
+    "ChainlabMultiToken": "0xe8482baba8545fe0b7bd70c86361f7ea4b57cc4d60f6c1fdc9a2111f116b7bc3",
+    "FixedPriceSale": "0x7fa24b8d206fff0c9e59e0706014c160bbfe1567042a8b1456f3f5198dba8e67",
+    "SimpleMarketplace": "0x20b334735168e2442512852faf8e9f7b7e2262da07c9e201532104b7b5459c44"
+  }
+}

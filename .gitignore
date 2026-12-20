@@ -18,3 +18,5 @@ chainlab.toml
 # Foundry build output (the test fixture in tests/fixtures/ethereum is committed instead)
 examples/contracts/out/
 examples/contracts/cache/
+contracts/out/
+contracts/cache/

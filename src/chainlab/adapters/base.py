@@ -17,6 +17,7 @@ from typing import Any
 from chainlab.chains import ChainSpec
 from chainlab.errors import CapabilityError
 from chainlab.models import Balance, Block, HistoryEntry, ReadOnlyResult, Transaction
+from chainlab.tokens import TokenInfo, TokenTransfer
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,9 @@ class BlockBundle:
     block: Block
     transactions: tuple[NormalizedTransaction, ...] = ()
     logs: tuple[NormalizedLog, ...] = ()
+    #: Token movements the adapter could decode from this block: ERC-20,
+    #: ERC-721 and ERC-1155 events on an EVM chain, SPL instructions on Solana.
+    token_transfers: tuple[TokenTransfer, ...] = ()
 
 
 class ChainAdapter(abc.ABC):
@@ -144,6 +148,15 @@ class ChainAdapter(abc.ABC):
         topics: Sequence[str] = (),
     ) -> list[NormalizedLog]:
         raise CapabilityError(f"{self.spec.name} has no contract logs")
+
+    def token_metadata(self, address: str) -> TokenInfo | None:
+        """What this contract or mint says about itself, or None.
+
+        Returning None is an honest answer: it means the chain (or this node)
+        could not tell us, so the index stores the transfers without inventing
+        a symbol or a decimal count.
+        """
+        return None
 
     def validate_address(self, address: str) -> str:
         return address

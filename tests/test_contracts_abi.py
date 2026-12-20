@@ -232,3 +232,48 @@ def test_build_with_forge_rejects_a_missing_directory(monkeypatch: pytest.Monkey
     monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/forge")
     with pytest.raises(ValidationError):
         contracts.build_with_forge(tmp_path / "nope")
+
+
+def test_static_arrays_encode_the_way_solc_does() -> None:
+    # Cross-checked against `cast calldata "mintBatch(address,uint256[],uint256[])"`
+    # on the anvil devnet, which is the authority for ABI encoding.
+    encoded = contracts.encode_call(
+        "mintBatch(address,uint256[],uint256[])",
+        ["address", "uint256[]", "uint256[]"],
+        ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", [1, 2, 3], [10, 20, 30]],
+    )
+    assert encoded == (
+        "0xd81d0a15"
+        "000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+        "0000000000000000000000000000000000000000000000000000000000000060"
+        "00000000000000000000000000000000000000000000000000000000000000e0"
+        "0000000000000000000000000000000000000000000000000000000000000003"
+        "0000000000000000000000000000000000000000000000000000000000000001"
+        "0000000000000000000000000000000000000000000000000000000000000002"
+        "0000000000000000000000000000000000000000000000000000000000000003"
+        "0000000000000000000000000000000000000000000000000000000000000003"
+        "000000000000000000000000000000000000000000000000000000000000000a"
+        "0000000000000000000000000000000000000000000000000000000000000014"
+        "000000000000000000000000000000000000000000000000000000000000001e"
+    )
+
+
+def test_an_array_length_is_counted_in_items_not_bytes() -> None:
+    encoded = contracts.encode_call("f(uint256[])", ["uint256[]"], [[7, 8]])
+    payload = bytes.fromhex(encoded[10:])
+    assert int.from_bytes(payload[32:64], "big") == 2  # the length word
+    assert int.from_bytes(payload[64:96], "big") == 7
+
+
+def test_arrays_decode_and_a_tuple_comes_back_in_order() -> None:
+    data = (
+        "0x"
+        "000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+        "0000000000000000000000000000000000000000000000000000000000000040"
+        "0000000000000000000000000000000000000000000000000000000000000002"
+        "0000000000000000000000000000000000000000000000000000000000000005"
+        "0000000000000000000000000000000000000000000000000000000000000006"
+    )
+    receiver, amounts = contracts.decode(["address", "uint256[]"], data)
+    assert receiver == "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+    assert amounts == [5, 6]

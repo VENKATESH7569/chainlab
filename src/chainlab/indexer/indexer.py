@@ -14,11 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from chainlab.adapters.base import ChainAdapter, NormalizedLog
-from chainlab.crypto.keccak import keccak_256
 from chainlab.indexer.db import Database, utc_now
-
-TRANSFER_TOPIC = "0x" + keccak_256(b"Transfer(address,address,uint256)").hex()
-TRANSFER_TOPIC_SHORT = TRANSFER_TOPIC[2:]
+from chainlab.tokens import TokenTransfer
 
 
 @dataclass
@@ -82,6 +79,7 @@ class Indexer:
         self.db = db
         self.adapter = adapter
         self.resolve_bitcoin_inputs = resolve_bitcoin_inputs
+        self._token_cache: set[str] = set()
 
     # -- state ------------------------------------------------------------
     def state(self) -> dict[str, Any]:
@@ -234,10 +232,9 @@ class Indexer:
         self.db.execute("DELETE FROM transactions WHERE chain = ? AND height = ?", (chain, height))
         self.db.execute("DELETE FROM blocks WHERE chain = ? AND height = ?", (chain, height))
 
-    def _store_logs(self, logs: Sequence[NormalizedLog], height: int) -> tuple[int, int]:
+    def _store_logs(self, logs: Sequence[NormalizedLog], height: int) -> int:
         chain = self.adapter.chain
         stored = 0
-        transfers = 0
         for log in logs:
             topics = list(log.topics) + [None] * (4 - len(log.topics))
             self.db.execute(
@@ -258,25 +255,92 @@ class Indexer:
                 ),
             )
             stored += 1
-            if topics[0] and topics[0].lower().endswith(TRANSFER_TOPIC_SHORT) and len(log.topics) >= 3:
-                amount = int(log.data[2:66], 16) if len(log.data) >= 66 else 0
-                self.db.execute(
-                    "INSERT OR REPLACE INTO token_transfers "
-                    "(chain, txid, log_index, token, from_address, to_address, amount, height) "
-                    "VALUES (?,?,?,?,?,?,?,?)",
-                    (
-                        chain,
-                        log.txid,
-                        log.log_index,
-                        log.address,
-                        "0x" + topics[1][-40:] if topics[1] else None,
-                        "0x" + topics[2][-40:] if topics[2] else None,
-                        str(amount),
-                        height,
-                    ),
-                )
-                transfers += 1
-        return stored, transfers
+        return stored
+
+    def _register_token(self, address: str, height: int) -> None:
+        """Ask the contract what it is, once per run, and remember the answer.
+
+        The registry is what makes a transfer readable: without it a row says
+        "0xabc moved 1000000000000000000 of something". When the node cannot
+        answer, the token is stored with standard 'unknown' and no decimals
+        rather than with a guess.
+        """
+        if address in self._token_cache:
+            return
+        self._token_cache.add(address)
+        info = None
+        try:
+            info = self.adapter.token_metadata(address)
+        except Exception:  # noqa: BLE001 - a token that will not talk must not stop the index
+            info = None
+        if info is None:
+            self.db.execute(
+                "INSERT INTO tokens "
+                "(chain, address, standard, source, first_height, last_height, updated_at) "
+                "VALUES (?,?,?,?,?,?,?) ON CONFLICT(chain, address) DO UPDATE SET "
+                "last_height = excluded.last_height, updated_at = excluded.updated_at",
+                (self.adapter.chain, address, "unknown", "node did not answer", height, height, utc_now()),
+            )
+            return
+        self.db.execute(
+            "INSERT INTO tokens "
+            "(chain, address, standard, symbol, name, decimals, total_supply, source, "
+            " first_height, last_height, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(chain, address) DO UPDATE SET "
+            "standard = excluded.standard, symbol = excluded.symbol, name = excluded.name, "
+            "decimals = excluded.decimals, total_supply = excluded.total_supply, "
+            "source = excluded.source, last_height = excluded.last_height, "
+            "updated_at = excluded.updated_at",
+            (
+                self.adapter.chain,
+                info.address,
+                info.standard,
+                info.symbol,
+                info.name,
+                info.decimals,
+                info.total_supply,
+                info.source,
+                height,
+                height,
+                utc_now(),
+            ),
+        )
+
+    def _store_token_transfers(
+        self, transfers: Sequence[TokenTransfer], height: int, block_time: int | None
+    ) -> int:
+        stored = 0
+        for transfer in transfers:
+            if not transfer.token:
+                # An SPL `transfer` instruction carries no mint: the token is
+                # the destination account's mint, which needs another call per
+                # instruction. Storing it under an empty address would be a lie,
+                # so it is skipped and the note in the README says why.
+                continue
+            self._register_token(transfer.token, height)
+            self.db.execute(
+                "INSERT OR REPLACE INTO token_transfers "
+                "(chain, txid, log_index, sub_index, token, standard, token_id, "
+                " from_address, to_address, amount, height, block_time) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    self.adapter.chain,
+                    transfer.txid,
+                    transfer.log_index,
+                    transfer.sub_index,
+                    transfer.token,
+                    transfer.standard,
+                    transfer.token_id,
+                    transfer.from_address,
+                    transfer.to_address,
+                    transfer.amount,
+                    height,
+                    block_time,
+                ),
+            )
+            stored += 1
+        return stored
 
     def index_block(self, height: int) -> IndexReport:
         chain = self.adapter.chain
@@ -325,9 +389,11 @@ class Indexer:
                 report.outputs += 1
                 self._touch_address(address, block.height)
         if bundle.logs:
-            stored, transfers = self._store_logs(bundle.logs, block.height)
-            report.logs = stored
-            report.token_transfers = transfers
+            report.logs = self._store_logs(bundle.logs, block.height)
+        if bundle.token_transfers:
+            report.token_transfers = self._store_token_transfers(
+                bundle.token_transfers, block.height, block.timestamp
+            )
         self.db.execute(
             "INSERT INTO index_state (chain, last_height, last_hash, updated_at) VALUES (?,?,?,?) "
             "ON CONFLICT(chain) DO UPDATE SET last_height=excluded.last_height, "

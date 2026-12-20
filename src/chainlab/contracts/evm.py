@@ -76,24 +76,35 @@ def _encode_static(type_name: str, value: Any) -> bytes:
 
 
 def encode_args(types: Sequence[str], values: Sequence[Any]) -> bytes:
+    """ABI-encode a call's arguments: static words first, then each dynamic
+    value as a length word followed by its data, with the offsets pointing at
+    them. Strings and bytes are measured in bytes, arrays in items."""
     if len(types) != len(values):
         raise ValidationError(f"expected {len(types)} arguments, got {len(values)}")
     head: list[bytes] = []
     tail = b""
     head_size = 32 * len(types)
     for type_name, value in zip(types, values, strict=True):
-        if _is_dynamic(type_name):
-            offset = head_size + len(tail)
-            head.append(offset.to_bytes(32, "big"))
-            if type_name == "string":
-                payload = str(value).encode("utf-8")
-            elif type_name == "bytes":
-                payload = value if isinstance(value, bytes) else bytes.fromhex(str(value))
-            else:
-                raise ValidationError(f"arrays are not implemented: {type_name}")
-            tail += len(payload).to_bytes(32, "big") + payload.ljust((len(payload) + 31) // 32 * 32, b"\x00")
-        else:
+        if not _is_dynamic(type_name):
             head.append(_encode_static(type_name, value))
+            continue
+        head.append((head_size + len(tail)).to_bytes(32, "big"))
+        if type_name == "string":
+            payload = str(value).encode("utf-8")
+            tail += len(payload).to_bytes(32, "big") + payload.ljust(
+                (len(payload) + 31) // 32 * 32, b"\x00"
+            )
+        elif type_name == "bytes":
+            payload = value if isinstance(value, bytes) else bytes.fromhex(str(value))
+            tail += len(payload).to_bytes(32, "big") + payload.ljust(
+                (len(payload) + 31) // 32 * 32, b"\x00"
+            )
+        else:
+            inner = type_name[:-2]
+            if _is_dynamic(inner):
+                raise ValidationError(f"nested arrays are not implemented: {type_name}")
+            items = [_encode_static(inner, item) for item in value]
+            tail += len(items).to_bytes(32, "big") + b"".join(items)
     return b"".join(head) + tail
 
 
@@ -101,41 +112,51 @@ def encode_call(signature: str, types: Sequence[str] = (), values: Sequence[Any]
     return "0x" + (selector(signature) + encode_args(types, values)).hex()
 
 
+def _decode_at(type_name: str, raw: bytes, index: int) -> Any:
+    word = raw[index * 32 : (index + 1) * 32]
+    if len(word) < 32:
+        raise ValidationError("return data is truncated")
+    if type_name == "string":
+        offset = int.from_bytes(word, "big")
+        length = int.from_bytes(raw[offset : offset + 32], "big")
+        return raw[offset + 32 : offset + 32 + length].decode("utf-8")
+    if type_name == "bytes":
+        offset = int.from_bytes(word, "big")
+        length = int.from_bytes(raw[offset : offset + 32], "big")
+        return raw[offset + 32 : offset + 32 + length]
+    if type_name.endswith("[]"):
+        inner = type_name[:-2]
+        offset = int.from_bytes(word, "big")
+        length = int.from_bytes(raw[offset : offset + 32], "big")
+        return [_decode_at(inner, raw, offset // 32 + 1 + position) for position in range(length)]
+    if type_name == "address":
+        return secp256k1.to_checksum_address(word[12:])
+    if type_name == "bool":
+        return bool(int.from_bytes(word, "big"))
+    if type_name.startswith("int"):
+        value = int.from_bytes(word, "big")
+        bits = int(type_name[3:] or 256)
+        if value >= 1 << (bits - 1):
+            value -= 1 << 256
+        return value
+    if type_name.startswith("uint"):
+        return int.from_bytes(word, "big")
+    if type_name.startswith("bytes"):
+        size = int(type_name[5:])
+        return word[:size]
+    raise ValidationError(f"cannot decode ABI type {type_name}")
+
+
 def decode(types: Sequence[str], data: str | bytes) -> list[Any]:
+    """Decode return data.
+
+    Arrays are read from their own offset, which is correct when an array is
+    the last value returned, which is the only shape this project's calls use.
+    """
     raw = bytes.fromhex(data[2:]) if isinstance(data, str) else data
     if len(raw) % 32 != 0 and len(raw) < 32:
         raise ValidationError("return data is shorter than one word")
-    results: list[Any] = []
-    for index, type_name in enumerate(types):
-        word = raw[index * 32 : (index + 1) * 32]
-        if len(word) < 32:
-            raise ValidationError("return data is truncated")
-        if type_name == "string":
-            offset = int.from_bytes(word, "big")
-            length = int.from_bytes(raw[offset : offset + 32], "big")
-            results.append(raw[offset + 32 : offset + 32 + length].decode("utf-8"))
-        elif type_name == "bytes":
-            offset = int.from_bytes(word, "big")
-            length = int.from_bytes(raw[offset : offset + 32], "big")
-            results.append(raw[offset + 32 : offset + 32 + length])
-        elif type_name == "address":
-            results.append(secp256k1.to_checksum_address(word[12:]))
-        elif type_name == "bool":
-            results.append(bool(int.from_bytes(word, "big")))
-        elif type_name.startswith("int"):
-            value = int.from_bytes(word, "big")
-            bits = int(type_name[3:] or 256)
-            if value >= 1 << (bits - 1):
-                value -= 1 << 256
-            results.append(value)
-        elif type_name.startswith("uint"):
-            results.append(int.from_bytes(word, "big"))
-        elif type_name.startswith("bytes"):
-            size = int(type_name[5:])
-            results.append(word[:size])
-        else:
-            raise ValidationError(f"cannot decode ABI type {type_name}")
-    return results
+    return [_decode_at(type_name, raw, index) for index, type_name in enumerate(types)]
 
 
 @dataclass(frozen=True)
@@ -285,14 +306,19 @@ def call(
     types: Sequence[str] = (),
     values: Sequence[Any] = (),
     *,
-    returns: str = "uint256",
+    returns: str | Sequence[str] = "uint256",
     sender: str | None = None,
 ) -> Any:
-    """Read-only call. *signature* is the Solidity signature without returns."""
+    """Read-only call. *signature* is the Solidity signature without returns.
+
+    Pass a list of types for a function that returns several values, and the
+    answer is a tuple in the order the ABI lists them.
+    """
     data = encode_call(signature.split(" returns")[0].strip(), types, values)
     result = adapter.call_readonly(address, data, sender=sender)
-    decoded = decode([returns], result.output)
-    return decoded[0]
+    if isinstance(returns, str):
+        return decode([returns], result.output)[0]
+    return tuple(decode(list(returns), result.output))
 
 
 def send(

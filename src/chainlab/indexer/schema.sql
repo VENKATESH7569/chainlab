@@ -69,19 +69,75 @@ CREATE TABLE IF NOT EXISTS balance_snapshots (
     PRIMARY KEY (chain, address, height)
 );
 
+-- Tokens seen in the logs, and what each one says it is. The registry is
+-- filled by asking the contract (ERC-165, symbol, decimals), not by guessing
+-- from the transfer shape, because a shape cannot tell an unindexed ERC-721
+-- from an ERC-20.
+CREATE TABLE IF NOT EXISTS tokens (
+    chain TEXT NOT NULL,
+    address TEXT NOT NULL,
+    standard TEXT NOT NULL,
+    symbol TEXT,
+    name TEXT,
+    decimals INTEGER,
+    total_supply TEXT,
+    source TEXT NOT NULL DEFAULT 'node',
+    first_height INTEGER,
+    last_height INTEGER,
+    updated_at TEXT,
+    PRIMARY KEY (chain, address)
+);
+
+-- One row per movement. An ERC-1155 TransferBatch is several rows sharing a
+-- log, which is what sub_index separates. token_id is the NFT id or the
+-- ERC-1155 id; for a fungible token it is NULL and amount carries the value.
 CREATE TABLE IF NOT EXISTS token_transfers (
     chain TEXT NOT NULL,
     txid TEXT NOT NULL,
     log_index INTEGER NOT NULL,
+    sub_index INTEGER NOT NULL DEFAULT 0,
     token TEXT NOT NULL,
+    standard TEXT NOT NULL DEFAULT 'erc20',
+    token_id TEXT,
     from_address TEXT,
     to_address TEXT,
     amount TEXT NOT NULL,
     height INTEGER,
-    PRIMARY KEY (chain, txid, log_index)
+    block_time INTEGER,
+    PRIMARY KEY (chain, txid, log_index, sub_index)
 );
 
-CREATE INDEX IF NOT EXISTS idx_token_transfers_token ON token_transfers (chain, token);
+CREATE INDEX IF NOT EXISTS idx_token_transfers_token ON token_transfers (chain, token, height);
+CREATE INDEX IF NOT EXISTS idx_token_transfers_from ON token_transfers (chain, from_address);
+CREATE INDEX IF NOT EXISTS idx_token_transfers_to ON token_transfers (chain, to_address);
+CREATE INDEX IF NOT EXISTS idx_token_transfers_nft ON token_transfers (chain, token, token_id);
+
+-- Transfers with the token's own metadata alongside, for anything that shows
+-- a human a number: the index stores integers, the registry supplies decimals.
+CREATE VIEW IF NOT EXISTS v_token_transfers AS
+SELECT t.chain, t.txid, t.log_index, t.sub_index, t.token, t.standard, t.token_id,
+       t.from_address, t.to_address, t.amount, t.height, t.block_time,
+       k.symbol, k.decimals, k.name
+FROM token_transfers t
+LEFT JOIN tokens k ON k.chain = t.chain AND k.address = t.token;
+
+-- Who owns an NFT now: the newest transfer of that token id wins. Burns send to
+-- the zero address, so the view reports them as the zero address rather than
+-- pretending the previous owner still holds it.
+CREATE VIEW IF NOT EXISTS v_nft_owners AS
+SELECT t.chain, t.token, t.token_id, t.to_address AS owner, t.height, t.txid
+FROM token_transfers t
+JOIN (
+    SELECT chain, token, token_id,
+           MAX(height * 1000000 + log_index * 100 + sub_index) AS rank
+    FROM token_transfers
+    WHERE standard = 'erc721' AND token_id IS NOT NULL
+    GROUP BY chain, token, token_id
+) newest
+  ON newest.chain = t.chain
+ AND newest.token = t.token
+ AND newest.token_id = t.token_id
+ AND newest.rank = t.height * 1000000 + t.log_index * 100 + t.sub_index;
 
 CREATE TABLE IF NOT EXISTS contract_logs (
     chain TEXT NOT NULL,

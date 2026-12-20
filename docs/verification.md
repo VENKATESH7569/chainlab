@@ -115,6 +115,62 @@ otherwise computed as height minus the chain's finality depth (bitcoin 6,
 bnb 15, solana 32, ethereum 0). On regtest the index reported
 finalized height 96 at tip 101.
 
+## 7. Tokens, NFTs and a marketplace, on a real devnet
+
+`scripts/devnet_lifecycle.py` deploys the five example contracts to anvil and
+drives the whole flow. 51 checks, all of them assertions on
+what the node returned, none of them a print of a happy path. Raw output:
+`docs/token-run.json`.
+
+What the run proved, on chain:
+
+- **ERC-20**: mint, transfer, approve, `transferFrom`; balances
+  0x5FbDB231… ended at 900 / 60 / 40 tokens for creator,
+  seller and buyer, allowance spent to zero. Reverts checked by reason string:
+  `balance too low`, `cap exceeded`, `not the owner`.
+- **ERC-721**: three mints against a cap of three, `tokenURI` = baseURI + id,
+  `royaltyInfo(1, 1 ether)` = 5% to the creator, ERC-165 answers true for
+  ERC-721 and false for ERC-1155. Reverts: `sold out`, `wrong owner`,
+  `not allowed`.
+- **ERC-1155**: batch mint of ids 1–3, a single transfer and a batch transfer;
+  `balanceOfBatch` returned [5, 5, 15]. Reverts: `balance too low`, `sold out`.
+- **Fixed price sale**: the seller deposited a token, the buyer paid exactly
+  0.1 ETH and received it, the seller's balance moved by exactly 0.1 ETH, a
+  cancel returned the token. Reverts: `not listed`, `not the seller`,
+  `wrong payment`, `sale not approved`.
+- **Marketplace**: listed at 1 ETH, bought. The creator received
+  0.05 ETH royalty, the fee recipient 0.025 ETH, the seller 0.925 ETH, each
+  checked as an exact wei delta; the `Purchased` event was decoded and matched.
+  Reverts: `wrong owner`, `price is zero`, `not listed`, `wrong payment`,
+  `not the seller`.
+- **A failed transaction that was really mined**: a reverted `buy` sent with an
+  explicit gas limit came back with receipt status 0, so the failure path was
+  exercised as a transaction and not only as a simulation.
+
+And on the index side, from the same devnet:
+
+- the registry identified the three tokens as `erc20` (symbol `CLB`, 18
+  decimals), `erc721` (symbol `CLB-NFT`) and `erc1155`;
+- transfer counts: 3 ERC-20, 8
+  ERC-721 and 7 ERC-1155 rows over 27
+  blocks and 24 logs;
+- NFT ownership matched the chain (ids 1 and 3 bought, id 2 returned by the
+  cancel), ERC-20 balances matched to the wei, ERC-1155 balances were correct
+  per holder and per id, and the batch mint was one row per id.
+
+## 8. Contract verification without an explorer
+
+`scripts/verify_contracts.py` compares each deployed contract with the artifact
+it was built from: the code is there, it matches the artifact's runtime
+bytecode with the constructor's immutable slots masked at the offsets the
+compiler recorded, and the constructor's work shows in the getters. Raw output:
+`docs/contract-verify.json`.
+
+All five matched, with 5
+code hashes recorded. This is not source verification: it proves the deployed
+code is that artifact, not that the artifact came from the source in this
+repository. The script prints that caveat with its own results.
+
 ## What was NOT verified here
 
 - **`docker compose up`.** No Docker on this machine. The file is valid YAML,
@@ -123,6 +179,15 @@ finalized height 96 at tip 101.
 - **A mainnet node of any chain.** Same code path, much bigger machine.
 - **A Solana validator.** See above; the adapter's parsing is tested, its
   bytes are cross-checked, its live behaviour is not.
+- **Any of these contracts on a mainnet.** They are unaudited teaching
+  contracts; see `contracts/README.md`. Nothing here deploys them anywhere
+  but a local devnet.
+- **A Solana validator, so SPL transfers come from recorded shapes.** The
+  parsing is tested against the documented `jsonParsed` encoding; no
+  validator ran here. Metaplex metadata is not read at all.
+- **Source verification the way an explorer does it.** `verify_contracts.py`
+  compares deployed code with an artifact, not the artifact with a source
+  tree.
 - **Compiling the example Solana program.** No Rust or Solana toolchain here.
 - **`cargo build-sbf` output.** Same reason.
 - **Anything about the economics of running nodes.** `docs/hardware.md` states
@@ -139,6 +204,8 @@ anvil --port 8545 --chain-id 31337 &
 python scripts/live_evm_check.py
 python scripts/live_bitcoin_check.py
 python scripts/live_reorg_check.py    # reorgs both devnets and checks the repair
+python scripts/devnet_lifecycle.py    # tokens, NFTs, marketplace: 51 checks
+python scripts/verify_contracts.py    # deployed code against the artifacts
 ```
 
 Recorded: 2026-12-20, from the sessions that also produced the fixtures.

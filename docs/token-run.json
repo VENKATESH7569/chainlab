@@ -1,0 +1,447 @@
+{
+  "chain": "anvil devnet",
+  "endpoint": "http://127.0.0.1:8545",
+  "contracts": {
+    "ChainlabToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+    "ChainlabNFT": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "ChainlabMultiToken": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+    "FixedPriceSale": "0x8464135c8F25Da09e49BC8782676a84730C318bC",
+    "SimpleMarketplace": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
+  },
+  "index": {
+    "chain": "ethereum",
+    "from_height": 0,
+    "to_height": 26,
+    "blocks": 27,
+    "transactions": 26,
+    "outputs": 0,
+    "logs": 24,
+    "token_transfers": 18,
+    "reorgs": 0,
+    "finalized_height": 0,
+    "elapsed_seconds": 0.068
+  },
+  "tokens_indexed": 3,
+  "transfers_by_standard": {
+    "erc1155": 7,
+    "erc20": 3,
+    "erc721": 8
+  },
+  "steps": [
+    {
+      "step": "deploy ChainlabToken",
+      "ok": true,
+      "detail": "0x8753485d09c403f4b46065cafcee49c185281c579ceedbbde9c23321b675620e"
+    },
+    {
+      "step": "deploy ChainlabNFT",
+      "ok": true,
+      "detail": "0x9900942502f7a57cc9d573916d2220527fb92e90f4e1cd7c2e1dd3c49e18508c"
+    },
+    {
+      "step": "deploy ChainlabMultiToken",
+      "ok": true,
+      "detail": "0x9509965a91d0550c24389b68da80fb62b251b8361f64fbc76f86ba25ccd743a4"
+    },
+    {
+      "step": "deployments",
+      "ok": true,
+      "detail": {
+        "ChainlabToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+        "ChainlabNFT": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+        "ChainlabMultiToken": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+        "FixedPriceSale": "0x8464135c8F25Da09e49BC8782676a84730C318bC",
+        "SimpleMarketplace": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
+      }
+    },
+    {
+      "step": "erc20 balances after mint, transfer and transferFrom",
+      "ok": true,
+      "detail": {
+        "creator": 900000000000000000000,
+        "seller": 60000000000000000000,
+        "buyer": 40000000000000000000,
+        "allowance_left": 0,
+        "total_supply": 1000000000000000000000,
+        "symbol": "CLB",
+        "decimals": 18
+      }
+    },
+    {
+      "step": "erc20 allowance was spent",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "step": "revert: transfer more than the balance",
+      "ok": true,
+      "detail": {
+        "expected": "balance too low",
+        "reason": "balance too low"
+      }
+    },
+    {
+      "step": "revert: mint past the cap",
+      "ok": true,
+      "detail": {
+        "expected": "cap exceeded",
+        "reason": "cap exceeded"
+      }
+    },
+    {
+      "step": "revert: mint by a non-owner",
+      "ok": true,
+      "detail": {
+        "expected": "not the owner",
+        "reason": "not the owner"
+      }
+    },
+    {
+      "step": "erc721 metadata is baseURI + id",
+      "ok": true,
+      "detail": "ipfs://chainlab/1"
+    },
+    {
+      "step": "erc721 royalty is 5% to the creator",
+      "ok": true,
+      "detail": {
+        "receiver": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "amount": 50000000000000000
+      }
+    },
+    {
+      "step": "erc721 supports ERC-165 and ERC-721",
+      "ok": true
+    },
+    {
+      "step": "erc721 does not claim ERC-1155",
+      "ok": true
+    },
+    {
+      "step": "erc721 owner and balance",
+      "ok": true
+    },
+    {
+      "step": "tokenURI read through the adapter",
+      "ok": true,
+      "detail": "ipfs://chainlab/1"
+    },
+    {
+      "step": "revert: mint past the supply cap",
+      "ok": true,
+      "detail": {
+        "expected": "sold out",
+        "reason": "sold out"
+      }
+    },
+    {
+      "step": "revert: transfer by someone who is not the owner",
+      "ok": true,
+      "detail": {
+        "expected": "wrong owner",
+        "reason": "wrong owner"
+      }
+    },
+    {
+      "step": "revert: transfer by an unapproved spender",
+      "ok": true,
+      "detail": {
+        "expected": "not allowed",
+        "reason": "not allowed"
+      }
+    },
+    {
+      "step": "erc1155 batch balances after single and batch transfers",
+      "ok": true,
+      "detail": [
+        5,
+        5,
+        15
+      ]
+    },
+    {
+      "step": "erc1155 balance of a token the buyer never held",
+      "ok": true
+    },
+    {
+      "step": "revert: erc1155 transfer more than the balance",
+      "ok": true,
+      "detail": {
+        "expected": "balance too low",
+        "reason": "balance too low"
+      }
+    },
+    {
+      "step": "revert: erc1155 mint past the per-id supply",
+      "ok": true,
+      "detail": {
+        "expected": "sold out",
+        "reason": "sold out"
+      }
+    },
+    {
+      "step": "sale holds the token it listed",
+      "ok": true
+    },
+    {
+      "step": "buyer owns the token after the fixed-price sale",
+      "ok": true
+    },
+    {
+      "step": "seller was paid the exact price",
+      "ok": true,
+      "detail": {
+        "delta": 100000000000000000
+      }
+    },
+    {
+      "step": "revert: buying a token that already sold",
+      "ok": true,
+      "detail": {
+        "expected": "not listed",
+        "reason": "not listed"
+      }
+    },
+    {
+      "step": "revert: listing a token you do not own",
+      "ok": true,
+      "detail": {
+        "expected": "not the seller",
+        "reason": "not the seller"
+      }
+    },
+    {
+      "step": "revert: buying with too little",
+      "ok": true,
+      "detail": {
+        "expected": "wrong payment",
+        "reason": "wrong payment"
+      }
+    },
+    {
+      "step": "cancelled token came back to the seller",
+      "ok": true
+    },
+    {
+      "step": "revert: buying a cancelled listing",
+      "ok": true,
+      "detail": {
+        "expected": "not listed",
+        "reason": "not listed"
+      }
+    },
+    {
+      "step": "revert: listing without approving the sale",
+      "ok": true,
+      "detail": {
+        "expected": "sale not approved",
+        "reason": "sale not approved"
+      }
+    },
+    {
+      "step": "revert: listing someone else's token",
+      "ok": true,
+      "detail": {
+        "expected": "wrong owner",
+        "reason": "wrong owner"
+      }
+    },
+    {
+      "step": "revert: listing at a price of zero",
+      "ok": true,
+      "detail": {
+        "expected": "price is zero",
+        "reason": "price is zero"
+      }
+    },
+    {
+      "step": "revert: buying an unlisted token",
+      "ok": true,
+      "detail": {
+        "expected": "not listed",
+        "reason": "not listed"
+      }
+    },
+    {
+      "step": "revert: buying with too little",
+      "ok": true,
+      "detail": {
+        "expected": "wrong payment",
+        "reason": "wrong payment"
+      }
+    },
+    {
+      "step": "revert: cancelling someone else's listing",
+      "ok": true,
+      "detail": {
+        "expected": "not the seller",
+        "reason": "not the seller"
+      }
+    },
+    {
+      "step": "buyer owns the token after the marketplace sale",
+      "ok": true
+    },
+    {
+      "step": "royalty, fee and proceeds add up to the price",
+      "ok": true,
+      "detail": {
+        "creator": 50000000000000000,
+        "fee": 25000000000000000,
+        "seller": 925000000000000000
+      }
+    },
+    {
+      "step": "the marketplace emitted one Purchased event",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "step": "the Purchased event carries the price, royalty and fee",
+      "ok": true,
+      "detail": [
+        1000000000000000000,
+        50000000000000000,
+        1390849295786071768276380950238675083608645509734,
+        25000000000000000
+      ]
+    },
+    {
+      "step": "the listing is gone after the sale",
+      "ok": true
+    },
+    {
+      "step": "a reverted buy is mined with status 0",
+      "ok": true,
+      "detail": {
+        "txid": "0xe0ba2bbf8d85fdc2167793c4edd66eb94ea88efac2b78ba899ce3ee006e763a8"
+      }
+    },
+    {
+      "step": "index: the ERC-20 is registered with its symbol and decimals",
+      "ok": true,
+      "detail": {
+        "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+        "standard": "erc20",
+        "symbol": "CLB",
+        "name": "Chainlab Token",
+        "decimals": 18,
+        "total_supply": "1000000000000000000000",
+        "source": "node (eth_call)",
+        "first_height": 6,
+        "last_height": 6
+      }
+    },
+    {
+      "step": "index: the collection is registered as ERC-721",
+      "ok": true,
+      "detail": {
+        "address": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+        "standard": "erc721",
+        "symbol": "CLB-NFT",
+        "name": "Chainlab Collection",
+        "decimals": null,
+        "total_supply": null,
+        "source": "node (eth_call)",
+        "first_height": 10,
+        "last_height": 10
+      }
+    },
+    {
+      "step": "index: the multi-token is registered as ERC-1155",
+      "ok": true,
+      "detail": {
+        "address": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+        "standard": "erc1155",
+        "symbol": null,
+        "name": null,
+        "decimals": null,
+        "total_supply": null,
+        "source": "node (eth_call)",
+        "first_height": 13,
+        "last_height": 13
+      }
+    },
+    {
+      "step": "index: transfer counts per standard",
+      "ok": true,
+      "detail": {
+        "erc1155": 7,
+        "erc20": 3,
+        "erc721": 8
+      }
+    },
+    {
+      "step": "index: NFT ownership matches the chain",
+      "ok": true,
+      "detail": {
+        "1": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+        "2": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+        "3": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+      }
+    },
+    {
+      "step": "index: ERC-20 balances match the chain",
+      "ok": true,
+      "detail": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": 900000000000000000000,
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": 60000000000000000000,
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": 40000000000000000000
+      }
+    },
+    {
+      "step": "index: ERC-1155 balances are per holder and per id",
+      "ok": true,
+      "detail": {
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8:4": 100,
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc:3": 15,
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8:2": 15,
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8:3": 15,
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc:1": 5,
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc:2": 5,
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8:1": 5
+      }
+    },
+    {
+      "step": "index: the batch mint became one row per id",
+      "ok": true,
+      "detail": [
+        {
+          "log_index": 0,
+          "sub_index": 0
+        },
+        {
+          "log_index": 0,
+          "sub_index": 1
+        },
+        {
+          "log_index": 0,
+          "sub_index": 2
+        },
+        {
+          "log_index": 0,
+          "sub_index": 0
+        },
+        {
+          "log_index": 0,
+          "sub_index": 0
+        },
+        {
+          "log_index": 0,
+          "sub_index": 0
+        },
+        {
+          "log_index": 0,
+          "sub_index": 1
+        }
+      ]
+    },
+    {
+      "step": "index: the buyer's NFT history is there",
+      "ok": true,
+      "detail": 2
+    }
+  ],
+  "steps_ok": 51,
+  "note": "these are unaudited teaching contracts, run against a local devnet with published development keys; nothing here is deployable to a mainnet"
+}
