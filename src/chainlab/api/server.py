@@ -486,4 +486,7 @@ def serve(
         print("\nstopping")
     finally:
         server.server_close()
-        app.close()
+        # An application built on chainlab need not own anything to close.
+        close = getattr(app, "close", None)
+        if callable(close):
+            close()
