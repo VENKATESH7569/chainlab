@@ -8,15 +8,14 @@
 | `vectors` | `chainlab selftest`: the published crypto vectors, no node needed | yes |
 | `policy` | fails if a hosted provider or explorer name appears anywhere outside the denylist that refuses them | yes |
 | `build` | builds the wheel and sdist and runs `twine check` | yes |
-| `devnets` | starts anvil and bitcoind regtest with `scripts/devnets.sh`, then runs the four live checks and the contract verification | **not yet** |
+| `devnets` | starts anvil and bitcoind regtest with `scripts/devnets.sh`, then runs the five live checks | yes: green on `d5acf6d`, after the first two runs failed at the reorg step (see below) |
 
-## The devnet job, honestly
+## The devnet job
 
-It was written on a machine with no Docker and no CI runner, so it has not
-executed. What it does is exactly what the local runs did: the same
-`scripts/devnets.sh`, the same five scripts whose outputs are committed in
-`docs/verification.md`. The only difference is that the binaries come from the
-runner's network instead of `/tmp/bin`.
+It runs the same `scripts/devnets.sh` and the same five scripts whose outputs are
+committed in `docs/`, on a GitHub-hosted `ubuntu-latest` runner (2 cores, 7 GB).
+The only difference from a local run is that the binaries come from the runner's
+network instead of `/tmp/bin`.
 
 Why those two devnets fit a GitHub-hosted runner:
 

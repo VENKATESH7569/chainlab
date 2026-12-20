@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The devnet CI job is green. Its first two runs failed at the reorg step
+  because the script depended on node state a fresh runner does not have: a
+  `getnewaddress` that needs a wallet the node could not pick, and a replacement
+  transaction signed by the wrong account with a reused nonce. Both are fixed,
+  the script now asserts the rebuilt height instead of assuming it, and its
+  failure record names the chain, the exception and the frames. No library
+  change; the 0.2.0 package is unaffected. `docs/ci.md` has the detail.
+
 ## 0.2.0
 
 Everything below was built on a machine with no Docker, no synced mainnet node,
