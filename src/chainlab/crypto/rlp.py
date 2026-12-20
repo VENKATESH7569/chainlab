@@ -42,8 +42,26 @@ def _length_prefix(length: int, offset: int) -> bytes:
     return bytes([offset + 55 + len(encoded)]) + encoded
 
 
+def _long_length(data: bytes, length_of_length: int, what: str) -> int:
+    if len(data) < 1 + length_of_length:
+        raise ValidationError(f"RLP {what} length prefix is truncated")
+    raw = data[1 : 1 + length_of_length]
+    if raw[0] == 0:
+        raise ValidationError(f"RLP {what} length has a leading zero byte (non-canonical)")
+    length = int.from_bytes(raw, "big")
+    if length < 56:
+        raise ValidationError(f"RLP {what} of {length} bytes must use the short form (non-canonical)")
+    return length
+
+
 def decode(data: bytes) -> tuple[Any, int]:
-    """Decode one item; returns (item, bytes_consumed)."""
+    """Decode one item; returns (item, bytes_consumed).
+
+    Only the canonical encoding is accepted: a single byte below 0x80 must be
+    itself, short items must use the short form, and lengths carry no leading
+    zero bytes. Accepting the other spellings would let two different byte
+    strings decode to the same transaction.
+    """
     if not data:
         raise ValidationError("RLP input is empty")
     prefix = data[0]
@@ -53,13 +71,12 @@ def decode(data: bytes) -> tuple[Any, int]:
         length = prefix - 0x80
         if len(data) < 1 + length:
             raise ValidationError("RLP string is truncated")
+        if length == 1 and data[1] < 0x80:
+            raise ValidationError("RLP single byte below 0x80 must not carry a prefix (non-canonical)")
         return data[1 : 1 + length], 1 + length
     if prefix < 0xC0:
-        length_of_length = prefix - 0xB7
-        if len(data) < 1 + length_of_length:
-            raise ValidationError("RLP length prefix is truncated")
-        length = int.from_bytes(data[1 : 1 + length_of_length], "big")
-        start = 1 + length_of_length
+        length = _long_length(data, prefix - 0xB7, "string")
+        start = 1 + prefix - 0xB7
         if len(data) < start + length:
             raise ValidationError("RLP string is truncated")
         return data[start : start + length], start + length
@@ -67,11 +84,8 @@ def decode(data: bytes) -> tuple[Any, int]:
         length = prefix - 0xC0
         start = 1
     else:
-        length_of_length = prefix - 0xF7
-        if len(data) < 1 + length_of_length:
-            raise ValidationError("RLP list length prefix is truncated")
-        length = int.from_bytes(data[1 : 1 + length_of_length], "big")
-        start = 1 + length_of_length
+        length = _long_length(data, prefix - 0xF7, "list")
+        start = 1 + prefix - 0xF7
     if len(data) < start + length:
         raise ValidationError("RLP list is truncated")
     items = []

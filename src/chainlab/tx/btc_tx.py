@@ -182,18 +182,19 @@ def decode_script(script: bytes) -> list[str]:
                 break
             items.append(script[offset + 1 : end].hex())
             offset = end
-        elif opcode == 0x4C:
-            length = script[offset + 1] if offset + 1 < len(script) else 0
-            items.append(script[offset + 2 : offset + 2 + length].hex())
-            offset += 2 + length
-        elif opcode == 0x4D:
-            length = int.from_bytes(script[offset + 1 : offset + 3], "little")
-            items.append(script[offset + 3 : offset + 3 + length].hex())
-            offset += 3 + length
-        elif opcode == 0x4E:
-            length = int.from_bytes(script[offset + 1 : offset + 5], "little")
-            items.append(script[offset + 5 : offset + 5 + length].hex())
-            offset += 5 + length
+        elif opcode in (0x4C, 0x4D, 0x4E):
+            # OP_PUSHDATA1/2/4: a 1-, 2- or 4-byte little-endian length, then the data
+            size = {0x4C: 1, 0x4D: 2, 0x4E: 4}[opcode]
+            if offset + 1 + size > len(script):
+                items.append(f"<truncated {OPCODES.get(opcode, 'OP_PUSHDATA')} length>")
+                break
+            length = int.from_bytes(script[offset + 1 : offset + 1 + size], "little")
+            start = offset + 1 + size
+            if start + length > len(script):
+                items.append(f"<truncated push of {length} bytes>")
+                break
+            items.append(script[start : start + length].hex())
+            offset = start + length
         else:
             items.append(OPCODES.get(opcode, f"OP_UNKNOWN(0x{opcode:02x})"))
             offset += 1
@@ -211,6 +212,8 @@ def classify_script(script: bytes) -> str:
         return "p2sh"
     if len(script) == 35 and script[0] == 0x21 and script[-1] == 0xAC:
         return "p2pk"
+    if len(script) == 67 and script[0] == 0x41 and script[1] == 0x04 and script[-1] == 0xAC:
+        return "p2pk"  # uncompressed key, as in the earliest coinbase outputs
     if len(script) == 34 and script[:2] == b"\x51\x20":
         return "p2tr"
     if script[:1] == b"\x6a":

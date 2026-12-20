@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="518" viewBox="0 0 1200 518" role="img" aria-label="The endpoint policy, run on ten URLs with allow_nonlocal off and on">
+<title>The endpoint policy, run on ten URLs with allow_nonlocal off and on</title>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#070b16"/><stop offset="1" stop-color="#0f1830"/></linearGradient>
+<pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#16223d" stroke-width="1"/></pattern>
+<linearGradient id="beam" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1200" height="518" rx="18" fill="url(#bg)"/>
+<rect width="1200" height="518" rx="18" fill="url(#grid)" opacity=".6"/>
+<g font-family="-apple-system, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<text x="40" y="50" font-size="24" fill="#eef2ff" font-weight="700">The endpoint policy, run</text>
+<text x="40" y="76" font-size="14" fill="#97a3c2">Each cell is check_endpoint(url, allow_nonlocal=…) evaluated when this figure was drawn.</text>
+<text x="40" y="104" font-size="10.5" fill="#5d6a8c" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="2">ENDPOINT</text>
+<text x="760" y="104" font-size="10.5" fill="#5d6a8c" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="2">DEFAULT</text>
+<text x="960" y="104" font-size="10.5" fill="#5d6a8c" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="2">ALLOW_NONLOCAL</text>
+<rect x="24" y="116" width="1152" height="32" rx="8" fill="#0b1328"/>
+<text x="40" y="138" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">http://127.0.0.1:8545</text>
+<text x="560" y="138" font-size="12" fill="#97a3c2">anvil on this machine</text>
+<rect x="760" y="122" width="170" height="22" rx="11" fill="#34d399" fill-opacity=".12" stroke="#34d399" stroke-opacity=".6"/>
+<text x="774" y="137.5" font-size="12.5" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">✓ allowed</text>
+<rect x="960" y="122" width="170" height="22" rx="11" fill="#34d399" fill-opacity=".12" stroke="#34d399" stroke-opacity=".6"/>
+<text x="974" y="137.5" font-size="12.5" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">✓ allowed</text>
+<text x="40" y="174" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">http://localhost:18443</text>
+<text x="560" y="174" font-size="12" fill="#97a3c2">bitcoind regtest</text>
+<rect x="760" y="158" width="170" height="22" rx="11" fill="#34d399" fill-opacity=".12" stroke="#34d399" stroke-opacity=".6"/>
+<text x="774" y="173.5" font-size="12.5" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">✓ allowed</text>
+<rect x="960" y="158" width="170" height="22" rx="11" fill="#34d399" fill-opacity=".12" stroke="#34d399" stroke-opacity=".6"/>
+<text x="974" y="173.5" font-size="12.5" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">✓ allowed</text>
+<rect x="24" y="188" width="1152" height="32" rx="8" fill="#0b1328"/>
+<text x="40" y="210" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">http://[::1]:8899</text>
+<text x="560" y="210" font-size="12" fill="#97a3c2">solana-test-validator, IPv6</text>
+<rect x="760" y="194" width="170" height="22" rx="11" fill="#34d399" fill-opacity=".12" stroke="#34d399" stroke-opacity=".6"/>
+<text x="774" y="209.5" font-size="12.5" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">✓ allowed</text>
+<rect x="960" y="194" width="170" height="22" rx="11" fill="#34d399" fill-opacity=".12" stroke="#34d399" stroke-opacity=".6"/>
+<text x="974" y="209.5" font-size="12.5" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">✓ allowed</text>
+<text x="40" y="246" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">http://192.168.1.20:8545</text>
+<text x="560" y="246" font-size="12" fill="#97a3c2">your node on another box</text>
+<rect x="760" y="230" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="774" y="245.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× not local</text>
+<rect x="960" y="230" width="170" height="22" rx="11" fill="#34d399" fill-opacity=".12" stroke="#34d399" stroke-opacity=".6"/>
+<text x="974" y="245.5" font-size="12.5" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">✓ allowed</text>
+<rect x="24" y="260" width="1152" height="32" rx="8" fill="#0b1328"/>
+<text x="40" y="282" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">https://mainnet.infura.io/v3/KEY</text>
+<text x="560" y="282" font-size="12" fill="#97a3c2">hosted RPC</text>
+<rect x="760" y="266" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="774" y="281.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<rect x="960" y="266" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="974" y="281.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<text x="40" y="318" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">https://eth-mainnet.g.alchemy.com/v2/KEY</text>
+<text x="560" y="318" font-size="12" fill="#97a3c2">hosted RPC, subdomain</text>
+<rect x="760" y="302" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="774" y="317.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<rect x="960" y="302" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="974" y="317.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<rect x="24" y="332" width="1152" height="32" rx="8" fill="#0b1328"/>
+<text x="40" y="354" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">https://mainnet.infura.io./v3/KEY</text>
+<text x="560" y="354" font-size="12" fill="#97a3c2">hosted RPC, trailing dot</text>
+<rect x="760" y="338" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="774" y="353.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<rect x="960" y="338" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="974" y="353.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<text x="40" y="390" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">https://api.etherscan.io/api</text>
+<text x="560" y="390" font-size="12" fill="#97a3c2">explorer API</text>
+<rect x="760" y="374" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="774" y="389.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<rect x="960" y="374" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="974" y="389.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<rect x="24" y="404" width="1152" height="32" rx="8" fill="#0b1328"/>
+<text x="40" y="426" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">https://mempool.space/api</text>
+<text x="560" y="426" font-size="12" fill="#97a3c2">explorer API</text>
+<rect x="760" y="410" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="774" y="425.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<rect x="960" y="410" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="974" y="425.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× denylisted</text>
+<text x="40" y="462" font-size="13.5" fill="#eef2ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">ftp://127.0.0.1/</text>
+<text x="560" y="462" font-size="12" fill="#97a3c2">not HTTP</text>
+<rect x="760" y="446" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="774" y="461.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× scheme</text>
+<rect x="960" y="446" width="170" height="22" rx="11" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".6"/>
+<text x="974" y="461.5" font-size="12.5" fill="#fb7185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">× scheme</text>
+</g>
+</svg>

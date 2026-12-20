@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from chainlab.errors import ValidationError
+
 
 @dataclass(frozen=True)
 class Block:
@@ -29,6 +31,7 @@ class Block:
             "parent_hash": self.parent_hash,
             "timestamp": self.timestamp,
             "tx_count": self.tx_count,
+            "txids": list(self.txids),
         }
 
 
@@ -121,3 +124,18 @@ class ReadOnlyResult:
             "decoded": self.decoded,
             "note": self.note,
         }
+
+
+def parse_block_id(text: str) -> int | str:
+    """A block height (ASCII digits) or a block hash; anything else is refused here."""
+    value = text.strip()
+    if value.isascii() and value.isdigit():
+        return int(value)
+    if value.startswith("-") and value[1:].isascii() and value[1:].isdigit():
+        raise ValidationError(f"block height {value} is negative")
+    body = value[2:] if value.lower().startswith("0x") else value
+    if not body or not all(char in "0123456789abcdefABCDEF" for char in body) or not body.isascii():
+        raise ValidationError(
+            f"{text!r} is neither a block height (digits) nor a block hash (hex)"
+        )
+    return value

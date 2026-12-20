@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from chainlab.errors import ValidationError
 from chainlab.indexer.db import Database
 
 
@@ -25,20 +26,49 @@ def _norm(address: str | None) -> str | None:
     return address
 
 
+def _is_evm_address(address: str | None) -> bool:
+    return bool(address) and str(address).startswith("0x") and len(str(address)) == 42
+
+
 def address_summary(db: Database, chain: str, address: str, *, limit: int = 10) -> dict[str, Any]:
+    """Recent transactions for *address*, with totals over everything indexed.
+
+    The lists hold the latest *limit* rows; the totals cover every confirmed
+    transaction in the index, not just the rows shown. EVM addresses match in
+    any letter case, since the index keeps them in checksum case and people
+    paste them in lowercase.
+    """
+    if not address:
+        raise ValidationError("an address is needed (pass --address)")
+    column = "lower({col}) = lower(?)" if _is_evm_address(address) else "{col} = ?"
+    sent_where = "chain = ? AND " + column.format(col="from_address")
+    received_where = "chain = ? AND " + column.format(col="to_address")
     sent = db.query(
         "SELECT txid, height, block_time, to_address AS counterparty, value, status "
-        "FROM transactions WHERE chain = ? AND from_address = ? ORDER BY height DESC LIMIT ?",
+        f"FROM transactions WHERE {sent_where} ORDER BY height DESC LIMIT ?",
         (chain, address, limit),
     )
     received = db.query(
         "SELECT txid, height, block_time, from_address AS counterparty, value, status "
-        "FROM transactions WHERE chain = ? AND to_address = ? ORDER BY height DESC LIMIT ?",
+        f"FROM transactions WHERE {received_where} ORDER BY height DESC LIMIT ?",
         (chain, address, limit),
     )
-    activity = db.query("SELECT * FROM v_address_activity WHERE chain = ? AND address = ?", (chain, address))
+    sent_all = db.query(
+        f"SELECT value FROM transactions WHERE {sent_where} AND status = 'confirmed'",
+        (chain, address),
+    )
+    received_all = db.query(
+        f"SELECT value FROM transactions WHERE {received_where} AND status = 'confirmed'",
+        (chain, address),
+    )
+    activity = db.query(
+        "SELECT * FROM v_address_activity WHERE chain = ? AND "
+        + column.format(col="address"),
+        (chain, address),
+    )
     outputs = db.query(
-        "SELECT COUNT(*) AS n FROM transaction_outputs WHERE chain = ? AND address = ?",
+        "SELECT COUNT(*) AS n FROM transaction_outputs WHERE chain = ? AND "
+        + column.format(col="address"),
         (chain, address),
     )
     return {
@@ -47,8 +77,8 @@ def address_summary(db: Database, chain: str, address: str, *, limit: int = 10) 
         "indexed_activity": dict(activity[0]) if activity else None,
         "sent": [dict(row) for row in sent],
         "received": [dict(row) for row in received],
-        "sent_total": str(_amounts(sent)),
-        "received_total": str(_amounts(received)),
+        "sent_total": str(_amounts(sent_all)),
+        "received_total": str(_amounts(received_all)),
         "outputs": dict(outputs[0]) if outputs else {"n": 0},
         "note": "counts come from the local index; run the indexer for full history",
     }

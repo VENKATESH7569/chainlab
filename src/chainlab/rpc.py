@@ -10,7 +10,7 @@ the endpoint is checked against :func:`check_endpoint`, which refuses:
   ``allow_nonlocal`` (for a node on another box in your own network).
 
 That check is the whole "no third-party services" rule in one place, and
-``tests/test_policy.py`` exercises it.
+``tests/test_config_and_rpc.py`` and ``tests/test_no_third_party.py`` exercise it.
 """
 
 from __future__ import annotations
@@ -104,7 +104,9 @@ def parse_endpoint(url: str) -> Endpoint:
     except ValueError as exc:  # pragma: no cover - urlsplit rarely raises
         raise PolicyError(f"unparseable endpoint {url!r}: {exc}") from exc
     scheme = parsed.scheme.lower()
-    host = (parsed.hostname or "").lower()
+    # "infura.io." is the same name as "infura.io" to DNS; drop the trailing
+    # dot so it can't step around the denylist.
+    host = (parsed.hostname or "").lower().rstrip(".")
     if not scheme:
         raise PolicyError(f"endpoint {url!r} has no scheme; use http:// or https://")
     try:
@@ -133,6 +135,28 @@ def check_endpoint(url: str, *, allow_nonlocal: bool = False) -> Endpoint:
             "the config if it is a node you run on your own network."
         )
     return endpoint
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects instead of following them.
+
+    The endpoint policy is checked on the URL you configured. Following a
+    redirect would send the request, and the node's credentials with it, to a
+    host that check never saw, so a 3xx is reported as an error.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        target = urllib.parse.urlsplit(newurl).hostname or newurl
+        raise TransportError(
+            f"the node answered HTTP {code}, a redirect to {target}; chainlab does not follow "
+            "redirects, so point the config at the address the node really serves"
+        )
+
+
+# No proxies either: a request for a node on this machine or your own network
+# must not be handed to whatever HTTP(S)_PROXY the environment names, which
+# would carry the node's credentials to a third party.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 def _cookie_credentials(path: str) -> tuple[str, str]:
@@ -180,7 +204,7 @@ class JsonRpcClient:
         if self._auth:
             request.add_header("Authorization", self._auth)
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            with _OPENER.open(request, timeout=self._timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
             # Bitcoin Core returns 500 with a JSON-RPC error body for bad calls.
@@ -303,7 +327,7 @@ class HttpJsonClient:
             ).decode()
             request.add_header("Authorization", "Basic " + credentials)
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with _OPENER.open(request, timeout=self.timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", "replace")[:300]

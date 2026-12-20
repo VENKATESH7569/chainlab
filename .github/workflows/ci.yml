@@ -17,8 +17,8 @@ jobs:
       matrix:
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install
@@ -28,16 +28,18 @@ jobs:
       - name: "Unit tests (no network: the suite blocks sockets)"
         run: python -m pytest --cov=chainlab --cov-report=term-missing --cov-fail-under=80
       - name: Lint
-        run: ruff check src tests scripts
+        run: ruff check src tests scripts tools
       - name: Types
         run: mypy
+      - name: "Figures are drawn from the code (tools/figures.py --check)"
+        run: python tools/figures.py --check
 
   vectors:
     name: published vectors, offline
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e .
@@ -48,8 +50,8 @@ jobs:
     name: no explorers, no hosted RPC, no paid services
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
@@ -68,26 +70,35 @@ jobs:
     name: package builds and validates
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install build twine
       - run: python -m build
       - run: python -m twine check dist/*
+      - name: "End to end against the installed wheel, not the checkout"
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/wheel-env
+          /tmp/wheel-env/bin/pip install dist/*.whl pytest
+          # the package must come from site-packages, not from src/
+          (cd /tmp && /tmp/wheel-env/bin/python -c "import chainlab, sys; assert 'site-packages' in chainlab.__file__, chainlab.__file__; print(chainlab.__file__)")
+          PATH="/tmp/wheel-env/bin:$PATH" /tmp/wheel-env/bin/python -m pytest -o addopts="" -q -p no:cacheprovider tests/test_e2e.py
+          /tmp/wheel-env/bin/chainlab selftest
 
   devnets:
     name: live checks against real devnets
     runs-on: ubuntu-latest
-    # This job has NOT been run: it was written on a machine with no Docker and
-    # no CI runner. It is the same script and the same commands as the local
-    # runs recorded in docs/verification.md, on the runner GitHub documents
-    # (2 cores, 7 GB, ubuntu-24.04). anvil (33 MB) and bitcoind (16 MB) fit with
-    # room to spare; a Solana validator does not, which is why localnet is a
-    # documented local target and not a job here. docs/ci.md says all of it.
+    # The same scripts and commands as the local runs recorded in
+    # docs/verification.md, on a GitHub-hosted runner: real anvil, real
+    # bitcoind regtest. A Solana validator needs more memory than the runner
+    # comfortably gives, so localnet stays a documented local target.
+    # `shell: bash` runs with pipefail, so `| tee` keeps a failing exit code
+    # while the JSON lands in the log as well as in the uploaded artifact.
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
@@ -110,19 +121,24 @@ jobs:
         run: scripts/devnets.sh start
 
       - name: EVM adapter and contract toolkit
-        run: python scripts/live_evm_check.py > /tmp/live_evm.json
+        shell: bash
+        run: python scripts/live_evm_check.py | tee /tmp/live_evm.json
 
       - name: Bitcoin adapter, signing and broadcast
-        run: python scripts/live_bitcoin_check.py > /tmp/live_bitcoin.json
+        shell: bash
+        run: python scripts/live_bitcoin_check.py | tee /tmp/live_bitcoin.json
 
       - name: "Reorgs: detect and repair on both devnets"
-        run: python scripts/live_reorg_check.py > /tmp/live_reorg.json
+        shell: bash
+        run: python scripts/live_reorg_check.py | tee /tmp/live_reorg.json
 
       - name: Tokens, NFTs and the marketplace, end to end
-        run: python scripts/devnet_lifecycle.py > /tmp/live_lifecycle.json
+        shell: bash
+        run: python scripts/devnet_lifecycle.py | tee /tmp/live_lifecycle.json
 
       - name: Deployed code matches the artifacts
-        run: python scripts/verify_contracts.py --deployments /tmp/chainlab-deployments.json > /tmp/live_verify.json
+        shell: bash
+        run: python scripts/verify_contracts.py --deployments /tmp/chainlab-deployments.json | tee /tmp/live_verify.json
 
       - name: Stop the devnets
         if: always()

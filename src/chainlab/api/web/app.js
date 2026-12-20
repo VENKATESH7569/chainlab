@@ -115,8 +115,11 @@ async function boot() {
   try {
     await loadChains();
   } catch (error) {
-    document.getElementById('chains').innerHTML =
-      `<article class="card down">could not reach the local API: ${error.message}</article>`;
+    // textContent, not innerHTML: the message can carry text a node sent.
+    const container = document.getElementById('chains');
+    container.replaceChildren(
+      el('article', { className: 'card down' }, `could not reach the local API: ${error.message}`),
+    );
   }
   document.getElementById('lookup').addEventListener('submit', lookup);
   document.getElementById('index-run').addEventListener('click', runIndex);

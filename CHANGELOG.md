@@ -2,6 +2,65 @@
 
 ## Unreleased
 
+### Fixed (found in a review of 0.2.0)
+
+- **Amounts**: `parse_units` rounded large amounts to 28 significant digits
+  (`12345678901.123456789012345678` ETH came back ending in `...680`). It now
+  scales exactly, and refuses Infinity, NaN and negative amounts.
+- **ABI codec**: rewritten to the specification. `string[]` decoded with the
+  wrong offsets; fixed arrays (`uint256[2]`), nested arrays and `bytes` with a
+  `0x` prefix failed; `bool` encoded `"false"` as true; `bytes33` was accepted;
+  decoding trusted lengths and offsets from the node. Checked against
+  `eth_abi` on 6,000 random cases with no differences. Event decoding now uses
+  the signature's types, so an indexed `uint256` is a number, not an address.
+- **Solana**: a key used by two instructions was listed twice in the header
+  count, which could make a transfer's destination read-only. Flags are now
+  merged per key and keys sorted as the Solana SDK does (byte-identical to
+  `solders` on 2,000 random messages). `compact-u16` decoding is canonical.
+- **RLP**: non-canonical encodings (`81 00`, long form for short items, leading
+  zero lengths) are refused instead of decoded.
+- **Index**: the token registry stored checksum addresses while transfers were
+  stored lowercase, so decimals and symbols never joined; ERC-1155 batches
+  trusted the array length from the log; two SPL movements in one transaction
+  could share an index and overwrite each other; address activity counted a
+  Bitcoin or Solana receipt twice; `address` totals covered only the rows
+  shown; a reorg that left the node's chain shorter than the index crashed
+  the next run. Views are rebuilt on open, so existing index files pick up
+  the corrected definitions.
+- **Cosmos**: a block's hash was the `app_hash`; it is now the block id, and
+  the parent hash is filled in.
+- **Endpoint policy**: the client followed redirects (with the node's
+  credentials) and honoured `HTTP(S)_PROXY`; it does neither now. A trailing
+  dot (`infura.io.`) no longer steps around the denylist.
+- **Config**: `"allow_nonlocal": "false"` (a string) was read as true; it is
+  now an error. `--config` pointing at a missing file is an error instead of
+  silently using the defaults.
+- **CLI**: `--config` works after the command, as the README showed; chains
+  declared only in the config work in every command, not just `status`;
+  `serve` honours `--config`; heights, counts and ports are validated, so bad
+  input is a message and an exit code, not a traceback. `status` prints the
+  height, endpoint and state instead of only `True`/`False`.
+- **API**: a malformed number was an unhandled exception that dropped the
+  connection; it is a 400 now, and any other unexpected error is a 500 with
+  the exception named. The server refuses foreign `Host` headers (DNS
+  rebinding) and cross-site POSTs, and sends a strict Content-Security-Policy.
+- **Bitcoin script**: truncated `OP_PUSHDATA` is reported instead of read past;
+  uncompressed P2PK outputs are classified.
+- **EVM**: receipts from before Byzantium (no `status`) are confirmed, not
+  failed.
+
+### Added
+
+- `tests/test_e2e.py`: the real command and the real server, in fresh
+  processes, against a node on 127.0.0.1 that replays the recorded devnet and
+  regtest responses; bad input; refusals; every README command parsed. CI runs
+  them again against the built wheel. Tests: 311 → 439.
+- CodeQL (Python, JavaScript, Actions) and Dependabot.
+- A front page with figures drawn from the code (`tools/figures.py`) and a
+  benchmark of the pure-Python primitives (`tools/bench.py`), kept current by
+  `tests/test_figures.py`.
+- The devnet job's output now appears in the CI log as well as the artifact.
+
 - The devnet CI job is green. Its first two runs failed at the reorg step
   because the script depended on node state a fresh runner does not have: a
   `getnewaddress` that needs a wallet the node could not pick, and a replacement

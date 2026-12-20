@@ -133,7 +133,9 @@ class EvmAdapter(ChainAdapter):
         status = "pending"
         fee = None
         if receipt:
-            status = "confirmed" if _int(receipt.get("status")) == 1 else "failed"
+            # Receipts from before Byzantium carry no status field; such a
+            # transaction is in a block, so it is confirmed, as block_bundle says.
+            status = "failed" if _int(receipt.get("status")) == 0 else "confirmed"
             gas_used = _int(receipt.get("gasUsed")) or 0
             price = _int(receipt.get("effectiveGasPrice")) or _int(payload.get("gasPrice")) or 0
             fee = gas_used * price

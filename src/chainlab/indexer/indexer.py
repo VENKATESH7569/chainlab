@@ -124,7 +124,13 @@ class Indexer:
         depth = self.adapter.finality_depth
         span = window if window is not None else max(depth + 1, 12)
         first = max(self._first_indexed_height(), last - span + 1)
-        for height in range(first, last + 1):
+        # A reorg can leave the node's chain shorter than the index (a revert,
+        # or an invalidated tip with nothing mined on top yet). Heights above
+        # the node's tip are not asked for, because the node has no block
+        # there to answer with; if everything below matches, the stored
+        # blocks above the tip are the orphaned part.
+        tip = self.node_height()
+        for height in range(first, min(last, tip) + 1):
             stored = self._stored_hash(height)
             if stored is None:
                 continue
@@ -132,6 +138,11 @@ class Indexer:
             if node_hash == stored:
                 continue
             return [self._correct_from(height, stored, node_hash, depth=last - height + 1)]
+        if last > tip:
+            orphan = max(tip + 1, first)
+            stored = self._stored_hash(orphan)
+            if stored is not None:
+                return [self._correct_from(orphan, stored, "", depth=last - orphan + 1)]
         return []
 
     def _correct_from(self, height: int, old_hash: str, new_hash: str, depth: int) -> ReorgEvent:
@@ -294,7 +305,11 @@ class Indexer:
             "updated_at = excluded.updated_at",
             (
                 self.adapter.chain,
-                info.address,
+                # The address the transfers were stored under, not the one the
+                # metadata call echoes back: an EVM token comes out of a log in
+                # lowercase while the adapter returns checksum case, and the
+                # registry is joined to the transfers on this column.
+                address,
                 info.standard,
                 info.symbol,
                 info.name,

@@ -64,6 +64,19 @@ def _time_to_unix(text: str | None) -> int | None:
     return int(parsed.timestamp())
 
 
+def _hash_hex(value: Any) -> str:
+    """A block hash as uppercase hex, from the gateway's base64 (or hex as-is)."""
+    if not value:
+        return ""
+    text = str(value)
+    if len(text) == 64 and all(c in "0123456789abcdefABCDEF" for c in text):
+        return text.upper()
+    try:
+        return base64.b64decode(text, validate=True).hex().upper()
+    except (ValueError, TypeError):
+        return text
+
+
 class CosmosAdapter(ChainAdapter):
     kind = "cosmos"
 
@@ -116,8 +129,17 @@ class CosmosAdapter(ChainAdapter):
             raise CapabilityError(
                 "a Cosmos REST node addresses blocks by height, not by hash: pass a height"
             )
-        block = self._block_payload(BLOCK.format(height=identifier))
+        path = BLOCK.format(height=identifier)
+        payload = self.client.get(path) or {}
+        block = payload.get("block")
+        if not isinstance(block, dict):
+            raise ValidationError(f"{self.chain}: no block in the node's answer to {path}")
         header = block.get("header") or {}
+        # The block's own id is block_id.hash; header.app_hash is the hash of the
+        # application state after the previous block, a different thing. The
+        # parent is the header's last_block_id. The gateway sends both as base64.
+        block_hash = _hash_hex((payload.get("block_id") or {}).get("hash"))
+        parent_hash = _hash_hex((header.get("last_block_id") or {}).get("hash")) or None
         data = block.get("data") or {}
         txids: list[str] = []
         for raw in data.get("txs") or []:
@@ -128,8 +150,8 @@ class CosmosAdapter(ChainAdapter):
         return Block(
             chain=self.chain,
             height=int(header.get("height", identifier)),
-            hash=str(header.get("app_hash") or ""),
-            parent_hash=None,
+            hash=block_hash,
+            parent_hash=parent_hash,
             timestamp=_time_to_unix(header.get("time")),
             tx_count=len(txids),
             txids=tuple(txids),

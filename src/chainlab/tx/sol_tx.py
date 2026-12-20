@@ -47,8 +47,12 @@ def read_compact_u16(data: bytes, offset: int) -> tuple[int, int]:
             raise ValidationError("compact-u16 is truncated")
         byte = data[offset]
         offset += 1
+        if shift == 14 and byte > 0x03:
+            raise ValidationError("compact-u16 is larger than 0xFFFF")
         value |= (byte & 0x7F) << shift
         if not byte & 0x80:
+            if byte == 0 and shift:
+                raise ValidationError("compact-u16 has a trailing zero byte (non-canonical)")
             return value, offset
         shift += 7
         if shift > 14:
@@ -146,37 +150,41 @@ def compile_message(
     *,
     extra_signers: Sequence[bytes] = (),
 ) -> Message:
-    """Compile instructions into a message, ordering keys the way Solana requires."""
+    """Compile instructions into a message, ordering keys the way Solana requires.
+
+    Each key appears once. Its flags are merged across every place it is used
+    (a key that is writable anywhere is writable; a signer anywhere is a
+    signer), the payer is always the first, writable signer, and the rest are
+    grouped as writable signers, read-only signers, writable and read-only
+    accounts. Within each group keys are sorted by their bytes, which is what
+    the Solana SDK's ``Message::new`` does, so the bytes match it exactly.
+    """
     if len(payer) != 32:
         raise ValidationError("payer must be a 32-byte public key")
-    signers_writable: list[bytes] = [payer]
-    signers_readonly: list[bytes] = []
-    writable: list[bytes] = []
-    readonly: list[bytes] = [SYSTEM_PROGRAM]
+    flags: dict[bytes, list[bool]] = {payer: [True, True]}
 
-    def add(bucket: list[bytes], key: bytes) -> None:
-        if key not in bucket:
-            bucket.append(key)
+    def add(key: bytes, *, signer: bool, writable: bool) -> None:
+        if len(key) != 32:
+            raise ValidationError("account keys are 32-byte public keys")
+        entry = flags.setdefault(key, [False, False])
+        entry[0] = entry[0] or signer
+        entry[1] = entry[1] or writable
 
     for signer in extra_signers:
-        add(signers_readonly, signer)
+        add(signer, signer=True, writable=False)
     for instruction in instructions:
+        add(instruction.program_id, signer=False, writable=False)
         for meta in instruction.accounts:
-            if meta.is_signer and meta.is_writable:
-                add(signers_writable, meta.pubkey)
-            elif meta.is_signer:
-                add(signers_readonly, meta.pubkey)
-            elif meta.is_writable:
-                add(writable, meta.pubkey)
-            else:
-                add(readonly, meta.pubkey)
-        add(readonly, instruction.program_id)
+            add(meta.pubkey, signer=meta.is_signer, writable=meta.is_writable)
 
-    ordered: list[bytes] = []
-    for bucket in (signers_writable, signers_readonly, writable, readonly):
-        for key in bucket:
-            if key not in ordered:
-                ordered.append(key)
+    others = sorted(key for key in flags if key != payer)
+    signers_writable = [payer] + [k for k in others if flags[k][0] and flags[k][1]]
+    signers_readonly = [k for k in others if flags[k][0] and not flags[k][1]]
+    writable = [k for k in others if not flags[k][0] and flags[k][1]]
+    readonly = [k for k in others if not flags[k][0] and not flags[k][1]]
+    ordered = signers_writable + signers_readonly + writable + readonly
+    if len(ordered) > 256:
+        raise ValidationError("a legacy message holds at most 256 account keys")
     index_of = {key: position for position, key in enumerate(ordered)}
 
     compiled = []

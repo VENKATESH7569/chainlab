@@ -16,9 +16,10 @@ from typing import Any
 from chainlab import __version__
 from chainlab.adapters import create_adapter
 from chainlab.config import load_config, write_example_config
-from chainlab.errors import ChainlabError, PolicyError, SigningError
+from chainlab.errors import ChainlabError, PolicyError, SigningError, ValidationError
 from chainlab.indexer import Database, Indexer
 from chainlab.indexer import analysis as analytics
+from chainlab.models import parse_block_id
 from chainlab.units import format_units
 
 
@@ -51,17 +52,41 @@ def _print(payload: Any, as_json: bool) -> None:
 
 
 def _adapter(args: argparse.Namespace) -> Any:
-    config = load_config(getattr(args, "config", None))
-    return create_adapter(args.chain, config.chain(args.chain))
+    config = load_config(getattr(args, "config", None), must_exist=True)
+    # Pass the config's chain specs, so a chain declared only in chainlab.json
+    # (Polygon, Arbitrum, ...) works in every command, not just `status`.
+    return create_adapter(args.chain, config.chain(args.chain), config.specs)
+
+
+def _count(minimum: int) -> Any:
+    """argparse type: an integer no smaller than *minimum*."""
+
+    def convert(text: str) -> int:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f"must be {minimum} or more, not {value}")
+        return value
+
+    return convert
+
+
+def _port(text: str) -> int:
+    value = _count(0)(text)
+    if value > 65535:
+        raise argparse.ArgumentTypeError(f"port must be 0 to 65535, not {value}")
+    return value
 
 
 def _db(args: argparse.Namespace) -> Database:
-    config = load_config(getattr(args, "config", None))
+    config = load_config(getattr(args, "config", None), must_exist=True)
     return Database(config.database)
 
 
 def cmd_chains(args: argparse.Namespace) -> int:
-    config = load_config(args.config)
+    config = load_config(getattr(args, "config", None), must_exist=True)
     rows = []
     for key, spec in config.specs.items():
         chain_config = config.chain(key)
@@ -81,17 +106,43 @@ def cmd_chains(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    config = load_config(args.config)
+    config = load_config(getattr(args, "config", None), must_exist=True)
     chains = [args.chain] if args.chain else list(config.specs)
-    payload = []
+    payload: list[dict[str, Any]] = []
     for chain in chains:
         try:
             adapter = create_adapter(chain, config.chain(chain), config.specs)
             payload.append({"chain": chain, "reachable": True, "status": adapter.status()})
         except ChainlabError as exc:
             payload.append({"chain": chain, "reachable": False, "error": str(exc)})
-    _print({"chains": payload} if args.json else payload, args.json)
+    if args.json:
+        _print({"chains": payload}, True)
+        return 0
+    rows = []
+    for entry in payload:
+        status = entry.get("status") or {}
+        known = entry["chain"] in config.specs
+        rows.append(
+            {
+                "chain": entry["chain"],
+                "height": status.get("height", status.get("slot", "")),
+                "endpoint": config.chain(entry["chain"]).endpoint.split("://", 1)[-1] if known else "",
+                "network": status.get("network") or (config.specs[entry["chain"]].network if known else ""),
+                "state": "ok" if entry["reachable"] else _short_error(entry.get("error", "")),
+            }
+        )
+    _print(rows, False)
     return 0
+
+
+def _short_error(message: str) -> str:
+    if "Connection refused" in message or "cannot reach" in message:
+        return "node not running"
+    if "not on this machine" in message:
+        return "refused: not local"
+    if "hosted blockchain API" in message:
+        return "refused: hosted provider"
+    return message[:60]
 
 
 def cmd_balance(args: argparse.Namespace) -> int:
@@ -107,7 +158,7 @@ def cmd_balance(args: argparse.Namespace) -> int:
 
 def cmd_block(args: argparse.Namespace) -> int:
     adapter = _adapter(args)
-    block = adapter.get_block(int(args.height) if args.height.isdigit() else args.height)
+    block = adapter.get_block(parse_block_id(args.height))
     _print(block.as_dict(), args.json)
     return 0
 
@@ -154,6 +205,8 @@ def cmd_keys(args: argparse.Namespace) -> int:
     if args.action == "generate":
         key = devkeys.generate(args.kind, network=args.network)
     else:
+        if not args.secret:
+            raise ValidationError("`keys address` needs --secret (the key to read the address from)")
         key = devkeys.from_secret(args.kind, args.secret, network=args.network)
     payload = key.as_dict(include_secret=not args.no_secret)
     if args.wif and args.kind == "bitcoin":
@@ -176,11 +229,13 @@ def cmd_index(args: argparse.Namespace) -> int:
         adapter = _adapter(args)
         indexer = Indexer(db, adapter)
         if args.action == "snapshot":
+            if not args.address:
+                raise ValidationError("`index snapshot` needs --address")
             _print(indexer.snapshot(args.address), args.json)
             return 0
         report = indexer.index_range(
-            start=int(args.start) if args.start is not None else None,
-            end=int(args.end) if args.end is not None else None,
+            start=args.start,
+            end=args.end,
             limit=args.limit,
             progress=None
             if args.json
@@ -197,6 +252,8 @@ def cmd_index(args: argparse.Namespace) -> int:
 
 
 def cmd_analysis(args: argparse.Namespace) -> int:
+    if args.topic in {"address", "balance-history"} and not args.address:
+        raise ValidationError(f"`analysis {args.topic}` needs --address")
     db = _db(args)
     try:
         if args.topic == "address":
@@ -221,11 +278,11 @@ def cmd_analysis(args: argparse.Namespace) -> int:
             }
         elif args.topic == "token-balances":
             if not args.token:
-                raise SystemExit("token-balances needs --token")
+                raise ValidationError("`analysis token-balances` needs --token")
             payload = analytics.token_balances(db, args.chain, args.token, limit=args.limit)
         elif args.topic == "nft":
             if not args.token:
-                raise SystemExit("nft needs --token (the collection contract)")
+                raise ValidationError("`analysis nft` needs --token (the collection contract)")
             payload = analytics.nft_owners(db, args.chain, args.token, token_id=args.token_id)
         elif args.topic == "events":
             payload = {
@@ -253,7 +310,13 @@ def cmd_contracts(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     from chainlab.api import serve
 
-    serve(host=args.host, port=args.port)
+    if args.host not in {"127.0.0.1", "localhost", "::1"}:
+        print(
+            f"warning: serving on {args.host}, not loopback. The API has no authentication; "
+            "anyone who can reach this address can read your index.",
+            file=sys.stderr,
+        )
+    serve(host=args.host, port=args.port, config_path=getattr(args, "config", None))
     return 0
 
 
@@ -272,7 +335,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    config = load_config(args.config)
+    config = load_config(getattr(args, "config", None), must_exist=True)
     rows = []
     for key in config.specs:
         chain_config = config.chain(key)
@@ -283,7 +346,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             "reachable": False,
         }
         try:
-            adapter = create_adapter(key, chain_config)
+            adapter = create_adapter(key, chain_config, config.specs)
             entry["height"] = adapter.get_block_height()
             entry["reachable"] = True
         except PolicyError as exc:
@@ -309,51 +372,59 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"chainlab {__version__}")
     parser.add_argument("--config", help="path to chainlab.json (default: ./chainlab.json)")
     sub = parser.add_subparsers(dest="command", required=True)
+    # --config works before or after the command (`chainlab --config x status`
+    # and `chainlab status --config x`); SUPPRESS keeps a value given before
+    # the command from being reset by the subcommand's default.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--config", default=argparse.SUPPRESS, help="path to chainlab.json")
+
+    def add_parser(name: str, **kwargs: Any) -> argparse.ArgumentParser:
+        return sub.add_parser(name, parents=[common], **kwargs)
 
     def with_json(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
         p.add_argument("--json", action="store_true", help="print JSON instead of text")
         return p
 
-    with_json(sub.add_parser("chains", help="list configured chains and endpoints")).set_defaults(
+    with_json(add_parser("chains", help="list configured chains and endpoints")).set_defaults(
         func=cmd_chains
     )
 
-    status = with_json(sub.add_parser("status", help="ask each node for its height"))
+    status = with_json(add_parser("status", help="ask each node for its height"))
     status.add_argument("--chain")
     status.set_defaults(func=cmd_status)
 
-    balance = with_json(sub.add_parser("balance", help="balance of an address"))
+    balance = with_json(add_parser("balance", help="balance of an address"))
     balance.add_argument("--chain", required=True)
     balance.add_argument("--address", required=True)
     balance.set_defaults(func=cmd_balance)
 
-    block = with_json(sub.add_parser("block", help="block by height or hash"))
+    block = with_json(add_parser("block", help="block by height or hash"))
     block.add_argument("--chain", required=True)
     block.add_argument("--height", required=True)
     block.set_defaults(func=cmd_block)
 
-    tx = with_json(sub.add_parser("tx", help="transaction by id"))
+    tx = with_json(add_parser("tx", help="transaction by id"))
     tx.add_argument("--chain", required=True)
     tx.add_argument("--txid", required=True)
     tx.set_defaults(func=cmd_tx)
 
-    history = with_json(sub.add_parser("history", help="address history where the node keeps an index"))
+    history = with_json(add_parser("history", help="address history where the node keeps an index"))
     history.add_argument("--chain", required=True)
     history.add_argument("--address", required=True)
-    history.add_argument("--limit", type=int, default=25)
+    history.add_argument("--limit", type=_count(1), default=25)
     history.set_defaults(func=cmd_history)
 
-    call = with_json(sub.add_parser("call", help="read-only contract or program call"))
+    call = with_json(add_parser("call", help="read-only contract or program call"))
     call.add_argument("--chain", required=True)
     call.add_argument("--to", required=True)
     call.add_argument("--data", default="")
     call.set_defaults(func=cmd_call)
 
-    script = with_json(sub.add_parser("script", help="read a Bitcoin script or address"))
+    script = with_json(add_parser("script", help="read a Bitcoin script or address"))
     script.add_argument("--target", required=True)
     script.set_defaults(func=cmd_script)
 
-    keys = with_json(sub.add_parser("keys", help="generate or inspect development keys"))
+    keys = with_json(add_parser("keys", help="generate or inspect development keys"))
     keys.add_argument("action", choices=["generate", "address"])
     keys.add_argument("--kind", required=True, choices=["evm", "bitcoin", "solana"])
     keys.add_argument("--secret")
@@ -362,16 +433,16 @@ def build_parser() -> argparse.ArgumentParser:
     keys.add_argument("--no-secret", action="store_true", help="do not print the secret")
     keys.set_defaults(func=cmd_keys)
 
-    index = with_json(sub.add_parser("index", help="index blocks into the local database"))
+    index = with_json(add_parser("index", help="index blocks into the local database"))
     index.add_argument("action", choices=["run", "status", "reorgs", "snapshot"])
     index.add_argument("--chain", required=True)
-    index.add_argument("--start")
-    index.add_argument("--end")
-    index.add_argument("--limit", type=int)
+    index.add_argument("--start", type=_count(0))
+    index.add_argument("--end", type=_count(0))
+    index.add_argument("--limit", type=_count(1))
     index.add_argument("--address", help="address to snapshot after indexing")
     index.set_defaults(func=cmd_index)
 
-    analysis = with_json(sub.add_parser("analysis", help="query the local index"))
+    analysis = with_json(add_parser("analysis", help="query the local index"))
     analysis.add_argument(
         "topic",
         choices=[
@@ -391,31 +462,31 @@ def build_parser() -> argparse.ArgumentParser:
     analysis.add_argument("--address")
     analysis.add_argument("--token")
     analysis.add_argument("--token-id", dest="token_id")
-    analysis.add_argument("--limit", type=int, default=50)
+    analysis.add_argument("--limit", type=_count(1), default=50)
     analysis.add_argument("--topic0")
     analysis.set_defaults(func=cmd_analysis)
 
     contracts_cmd = with_json(
-        sub.add_parser("contracts", help="compile contracts with the toolchain you installed")
+        add_parser("contracts", help="compile contracts with the toolchain you installed")
     )
     contracts_cmd.add_argument("action", choices=["build"])
     contracts_cmd.add_argument("--dir", default="examples/contracts")
     contracts_cmd.set_defaults(func=cmd_contracts)
 
-    serve = sub.add_parser("serve", help="serve the local API and dashboard")
+    serve = add_parser("serve", help="serve the local API and dashboard")
     serve.add_argument("--host", default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=8080)
+    serve.add_argument("--port", type=_port, default=8080)
     serve.set_defaults(func=cmd_serve)
 
     with_json(
-        sub.add_parser("selftest", help="check the crypto against published vectors, offline")
+        add_parser("selftest", help="check the crypto against published vectors, offline")
     ).set_defaults(func=cmd_selftest)
 
-    with_json(sub.add_parser("doctor", help="check each endpoint and the endpoint policy")).set_defaults(
+    with_json(add_parser("doctor", help="check each endpoint and the endpoint policy")).set_defaults(
         func=cmd_doctor
     )
 
-    config = sub.add_parser("config", help="write an example config file")
+    config = add_parser("config", help="write an example config file")
     config.add_argument("--path", default="chainlab.json")
     config.set_defaults(func=cmd_config)
 
