@@ -9,6 +9,9 @@
   ReadCompactSize()"). It used to deserialize, then re-serialize to other
   bytes, so the txid shown was not the hash of the transaction given. Found by
   fuzzing with [sec-lab](https://github.com/simomistralii/sec-lab).
+- **A raw transaction with the segwit marker and flag but no witness data is
+  refused**, as Bitcoin Core refuses it ("Superfluous witness record"). It used
+  to be read, and re-serialized without the marker, so its bytes changed.
 
 ## 0.3.0
 

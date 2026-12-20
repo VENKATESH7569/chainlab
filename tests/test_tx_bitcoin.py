@@ -235,3 +235,18 @@ def test_the_shortest_compact_size_spelling_is_read(raw: bytes, value: int) -> N
 def test_a_transaction_with_a_padded_count_is_refused() -> None:
     with pytest.raises(ValidationError, match="non-canonical"):
         btc_tx.BitcoinTransaction.deserialize(_PADDED_COUNT)
+
+
+# Also found by sec-lab's round trip: the segwit marker and flag with every
+# witness empty. Bitcoin Core refuses it ("Superfluous witness record"); chainlab
+# read it and re-serialized it without the marker, so the bytes changed.
+def test_a_segwit_marker_without_witness_data_is_refused() -> None:
+    legacy_body = (
+        b"\x01" + b"\x11" * 32 + b"\x00\x00\x00\x00" + b"\x00" + b"\xff\xff\xff\xff"
+        b"\x01" + (1000).to_bytes(8, "little") + b"\x16\x00\x14" + b"\x22" * 20
+    )
+    raw = b"\x02\x00\x00\x00" + b"\x00\x01" + legacy_body + b"\x00" + b"\x00\x00\x00\x00"
+    with pytest.raises(ValidationError, match="superfluous witness"):
+        btc_tx.BitcoinTransaction.deserialize(raw)
+    legacy = b"\x02\x00\x00\x00" + legacy_body + b"\x00\x00\x00\x00"
+    assert btc_tx.BitcoinTransaction.deserialize(legacy).serialize() == legacy
