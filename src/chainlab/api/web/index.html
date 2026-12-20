@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chainlab · self-hosted multi-chain</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="mark">chainlab</span>
+    <span class="tag">self-hosted · no explorers · no hosted RPC · no paid services</span>
+  </div>
+  <div class="version" id="version">…</div>
+</header>
+
+<main>
+  <section id="chains" class="grid">
+    <article class="card loading">loading chains…</article>
+  </section>
+
+  <section class="panel">
+    <h2>Look something up</h2>
+    <form id="lookup" autocomplete="off">
+      <label>Chain
+        <select id="chain-select"></select>
+      </label>
+      <label>What
+        <select id="kind-select">
+          <option value="balance">balance of an address</option>
+          <option value="block">block by height</option>
+          <option value="tx">transaction by id</option>
+          <option value="history">address history</option>
+          <option value="analysis">indexed address activity</option>
+        </select>
+      </label>
+      <label class="grow">Value
+        <input id="query-input" placeholder="address, block height or transaction id" required>
+      </label>
+      <button type="submit">Ask your node</button>
+    </form>
+    <pre id="result" class="result">Nothing asked yet.</pre>
+  </section>
+
+  <section class="panel">
+    <h2>Index and analyse</h2>
+    <p class="hint">
+      The index reads blocks from the node you selected and stores them in the local
+      SQLite file. Nothing leaves this machine.
+    </p>
+    <div class="row">
+      <button id="index-run">Index new blocks</button>
+      <button id="index-status" class="ghost">Index status</button>
+      <span id="index-note" class="hint"></span>
+    </div>
+    <pre id="index-result" class="result">No index run yet.</pre>
+  </section>
+</main>
+
+<footer>
+  <span>chainlab · MIT · every number here came from a node you run</span>
+</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

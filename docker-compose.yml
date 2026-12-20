@@ -1,0 +1,143 @@
+# chainlab: local nodes, local indexer, local API.
+#
+# Everything here is free software running on your machine. Read
+# docs/hardware.md before pointing any of it at a mainnet: a synced Bitcoin
+# node is hundreds of gigabytes, an Ethereum node is over a terabyte.
+#
+#   docker compose up -d bitcoind evm-devnet
+#   chainlab doctor
+#
+# The BNB Chain node and the Solana validator are behind profiles because they
+# are heavy; start them only when you need them:
+#
+#   docker compose --profile bnb --profile solana up -d
+
+name: chainlab
+
+services:
+  bitcoind:
+    build:
+      context: .
+      dockerfile: docker/bitcoind.Dockerfile
+    container_name: chainlab-bitcoind
+    command: ["-datadir=/data", "-conf=/etc/bitcoin/bitcoin.conf", "-printtoconsole", "-rpcbind=0.0.0.0"]
+    ports:
+      - "127.0.0.1:18443:18443"   # RPC
+      - "127.0.0.1:18444:18444"   # P2P
+    volumes:
+      - bitcoind-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bitcoin-cli -datadir=/data -conf=/etc/bitcoin/bitcoin.conf getblockcount >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # A development EVM chain: anvil from Foundry, one second blocks, funded
+  # accounts, chain id 31337. No consensus, no peers, no real value.
+  evm-devnet:
+    image: ghcr.io/foundry-rs/foundry:stable
+    container_name: chainlab-evm-devnet
+    entrypoint: ["anvil"]
+    command:
+      - "--host=0.0.0.0"
+      - "--port=8545"
+      - "--chain-id=31337"
+      - "--block-time=1"
+    ports:
+      - "127.0.0.1:8545:8545"
+    healthcheck:
+      test: ["CMD-SHELL", "cast block-number --rpc-url http://127.0.0.1:8545 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # BNB Smart Chain node, the project's own open-source node software. Point it
+  # at the built-in devnet chain with --dev for development, or at mainnet with
+  # the official genesis (docs/mainnet.md). Heavy: profile "bnb".
+  bnb-node:
+    image: ghcr.io/bnb-chain/bsc:latest
+    container_name: chainlab-bnb
+    profiles: ["bnb"]
+    command:
+      - "--http"
+      - "--http.addr=0.0.0.0"
+      - "--http.port=8545"
+      - "--http.api=eth,net,web3,txpool"
+      - "--http.vhosts=*"
+      - "--datadir=/data"
+    ports:
+      - "127.0.0.1:8546:8545"
+      - "127.0.0.1:30311:30311"
+    volumes:
+      - bnb-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --header='Content-Type: application/json' --post-data='{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_blockNumber\",\"params\":[]}' http://127.0.0.1:8545 >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
+  # Solana: the open-source test validator, which is a real validator with a
+  # local ledger. Programs deploy to it exactly as they do to a cluster.
+  solana-localnet:
+    image: solanalabs/solana:v1.18.26
+    container_name: chainlab-solana
+    profiles: ["solana"]
+    entrypoint: ["solana-test-validator"]
+    command: ["--reset", "--rpc-port", "8899", "--ledger", "/ledger", "--quiet"]
+    ports:
+      - "127.0.0.1:8899:8899"
+      - "127.0.0.1:8900:8900"
+    volumes:
+      - solana-ledger:/ledger
+    healthcheck:
+      test: ["CMD-SHELL", "solana --url http://127.0.0.1:8899 cluster-version >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # The platform itself: API plus dashboard. It talks to the containers above
+  # over the compose network, so allow_nonlocal is set for this container only.
+  chainlab:
+    build:
+      context: .
+      dockerfile: docker/chainlab.Dockerfile
+    container_name: chainlab-api
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+      evm-devnet:
+        condition: service_healthy
+    environment:
+      CHAINLAB_ETHEREUM_ENDPOINT: http://evm-devnet:8545
+      CHAINLAB_BNB_ENDPOINT: http://bnb-node:8545
+      CHAINLAB_BITCOIN_ENDPOINT: http://bitcoind:18443
+      CHAINLAB_BITCOIN_USERNAME: chainlab
+      CHAINLAB_BITCOIN_PASSWORD: chainlab
+      CHAINLAB_SOLANA_ENDPOINT: http://solana-localnet:8899
+      CHAINLAB_ALLOW_NONLOCAL: "1"
+      CHAINLAB_DATABASE: /data/chainlab.sqlite3
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - chainlab-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/version', timeout=3).status == 200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  bitcoind-data:
+  bnb-data:
+  solana-ledger:
+  chainlab-data:

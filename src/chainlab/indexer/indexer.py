@@ -1,0 +1,275 @@
+"""Walk blocks from your own node into the local database.
+
+The indexer is deliberately dull: fetch a block through the adapter, upsert
+its rows in one transaction, record where it got to, move on. Re-running it is
+safe (rows are keyed), and a reorg at the tip is handled by noticing that the
+stored hash no longer matches the node's and replacing that block's rows.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from chainlab.adapters.base import ChainAdapter, NormalizedLog
+from chainlab.crypto.keccak import keccak_256
+from chainlab.indexer.db import Database, utc_now
+
+TRANSFER_TOPIC = "0x" + keccak_256(b"Transfer(address,address,uint256)").hex()
+TRANSFER_TOPIC_SHORT = TRANSFER_TOPIC[2:]
+
+
+@dataclass
+class IndexReport:
+    chain: str
+    from_height: int
+    to_height: int
+    blocks: int = 0
+    transactions: int = 0
+    outputs: int = 0
+    logs: int = 0
+    token_transfers: int = 0
+    elapsed_seconds: float = 0.0
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "chain": self.chain,
+            "from_height": self.from_height,
+            "to_height": self.to_height,
+            "blocks": self.blocks,
+            "transactions": self.transactions,
+            "outputs": self.outputs,
+            "logs": self.logs,
+            "token_transfers": self.token_transfers,
+            "elapsed_seconds": round(self.elapsed_seconds, 3),
+        }
+
+
+class Indexer:
+    def __init__(
+        self,
+        db: Database,
+        adapter: ChainAdapter,
+        *,
+        resolve_bitcoin_inputs: bool = False,
+    ) -> None:
+        self.db = db
+        self.adapter = adapter
+        self.resolve_bitcoin_inputs = resolve_bitcoin_inputs
+
+    # -- state ------------------------------------------------------------
+    def state(self) -> dict[str, Any]:
+        row = self.db.query("SELECT * FROM index_state WHERE chain = ?", (self.adapter.chain,))
+        if not row:
+            return {"chain": self.adapter.chain, "last_height": None, "last_hash": None}
+        return dict(row[0])
+
+    def node_height(self) -> int:
+        return self.adapter.get_block_height()
+
+    def next_height(self) -> int:
+        state = self.state()
+        return 0 if state["last_height"] is None else int(state["last_height"]) + 1
+
+    # -- writing ----------------------------------------------------------
+    def _register_chain(self) -> None:
+        self.db.execute(
+            "INSERT INTO chains (chain, kind, network, endpoint, updated_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(chain) DO UPDATE SET endpoint=excluded.endpoint, updated_at=excluded.updated_at",
+            (
+                self.adapter.chain,
+                self.adapter.kind,
+                self.adapter.network,
+                self.adapter.endpoint,
+                utc_now(),
+            ),
+        )
+
+    def _touch_address(self, address: str | None, height: int) -> None:
+        if not address:
+            return
+        self.db.execute(
+            "INSERT INTO addresses (chain, address, first_height, last_height) VALUES (?,?,?,?) "
+            "ON CONFLICT(chain, address) DO UPDATE SET "
+            "first_height = MIN(COALESCE(first_height, excluded.first_height), excluded.first_height), "
+            "last_height = MAX(COALESCE(last_height, excluded.last_height), excluded.last_height)",
+            (self.adapter.chain, address, height, height),
+        )
+
+    def _delete_block_rows(self, height: int) -> None:
+        chain = self.adapter.chain
+        txids = [
+            row["txid"]
+            for row in self.db.query(
+                "SELECT txid FROM transactions WHERE chain = ? AND height = ?", (chain, height)
+            )
+        ]
+        for txid in txids:
+            self.db.execute("DELETE FROM transaction_outputs WHERE chain = ? AND txid = ?", (chain, txid))
+            self.db.execute("DELETE FROM contract_logs WHERE chain = ? AND txid = ?", (chain, txid))
+            self.db.execute("DELETE FROM token_transfers WHERE chain = ? AND txid = ?", (chain, txid))
+        self.db.execute("DELETE FROM transactions WHERE chain = ? AND height = ?", (chain, height))
+        self.db.execute("DELETE FROM blocks WHERE chain = ? AND height = ?", (chain, height))
+
+    def _store_logs(self, logs: Sequence[NormalizedLog], height: int) -> tuple[int, int]:
+        chain = self.adapter.chain
+        stored = 0
+        transfers = 0
+        for log in logs:
+            topics = list(log.topics) + [None] * (4 - len(log.topics))
+            self.db.execute(
+                "INSERT OR REPLACE INTO contract_logs "
+                "(chain, txid, log_index, address, topic0, topic1, topic2, topic3, data, height) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    chain,
+                    log.txid,
+                    log.log_index,
+                    log.address,
+                    topics[0],
+                    topics[1],
+                    topics[2],
+                    topics[3],
+                    log.data,
+                    height,
+                ),
+            )
+            stored += 1
+            if topics[0] and topics[0].lower().endswith(TRANSFER_TOPIC_SHORT) and len(log.topics) >= 3:
+                amount = int(log.data[2:66], 16) if len(log.data) >= 66 else 0
+                self.db.execute(
+                    "INSERT OR REPLACE INTO token_transfers "
+                    "(chain, txid, log_index, token, from_address, to_address, amount, height) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (
+                        chain,
+                        log.txid,
+                        log.log_index,
+                        log.address,
+                        "0x" + topics[1][-40:] if topics[1] else None,
+                        "0x" + topics[2][-40:] if topics[2] else None,
+                        str(amount),
+                        height,
+                    ),
+                )
+                transfers += 1
+        return stored, transfers
+
+    def index_block(self, height: int) -> IndexReport:
+        chain = self.adapter.chain
+        if self.adapter.kind == "bitcoin":
+            bundle = self.adapter.block_bundle(height, resolve_inputs=self.resolve_bitcoin_inputs)  # type: ignore[call-arg]
+        else:
+            bundle = self.adapter.block_bundle(height)
+        block = bundle.block
+        report = IndexReport(chain=chain, from_height=height, to_height=height, blocks=1)
+
+        existing = self.db.query("SELECT hash FROM blocks WHERE chain = ? AND height = ?", (chain, height))
+        if existing and existing[0]["hash"] != block.hash:
+            self._delete_block_rows(height)
+
+        self.db.execute(
+            "INSERT OR REPLACE INTO blocks (chain, height, hash, parent_hash, timestamp, tx_count) "
+            "VALUES (?,?,?,?,?,?)",
+            (chain, block.height, block.hash, block.parent_hash, block.timestamp, block.tx_count),
+        )
+        for transaction in bundle.transactions:
+            self.db.execute(
+                "INSERT OR REPLACE INTO transactions "
+                "(chain, txid, height, block_time, from_address, to_address, value, fee, status) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    chain,
+                    transaction.txid,
+                    transaction.block_height if transaction.block_height is not None else block.height,
+                    transaction.block_time,
+                    transaction.from_address,
+                    transaction.to_address,
+                    str(transaction.value),
+                    None if transaction.fee is None else str(transaction.fee),
+                    transaction.status,
+                ),
+            )
+            report.transactions += 1
+            self._touch_address(transaction.from_address, block.height)
+            self._touch_address(transaction.to_address, block.height)
+            for position, (address, value) in enumerate(transaction.outputs):
+                self.db.execute(
+                    "INSERT OR REPLACE INTO transaction_outputs (chain, txid, vout, address, value) "
+                    "VALUES (?,?,?,?,?)",
+                    (chain, transaction.txid, position, address, str(value)),
+                )
+                report.outputs += 1
+                self._touch_address(address, block.height)
+        if bundle.logs:
+            stored, transfers = self._store_logs(bundle.logs, block.height)
+            report.logs = stored
+            report.token_transfers = transfers
+        self.db.execute(
+            "INSERT INTO index_state (chain, last_height, last_hash, updated_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(chain) DO UPDATE SET last_height=excluded.last_height, "
+            "last_hash=excluded.last_hash, updated_at=excluded.updated_at",
+            (chain, block.height, block.hash, utc_now()),
+        )
+        self.db.execute(
+            "UPDATE chains SET first_height = COALESCE(first_height, ?), last_height = ?, updated_at = ? "
+            "WHERE chain = ?",
+            (block.height, block.height, utc_now(), chain),
+        )
+        return report
+
+    def index_range(
+        self,
+        start: int | None = None,
+        end: int | None = None,
+        *,
+        limit: int | None = None,
+        progress: Callable[[IndexReport], None] | None = None,
+    ) -> IndexReport:
+        self._register_chain()
+        first = self.next_height() if start is None else start
+        last = self.node_height() if end is None else min(end, self.node_height())
+        if limit is not None:
+            last = min(last, first + limit - 1)
+        total = IndexReport(chain=self.adapter.chain, from_height=first, to_height=last)
+        started = time.monotonic()
+        height = first
+        while height <= last:
+            report = self.index_block(height)
+            total.blocks += report.blocks
+            total.transactions += report.transactions
+            total.outputs += report.outputs
+            total.logs += report.logs
+            total.token_transfers += report.token_transfers
+            self.db.commit()
+            if progress:
+                progress(report)
+            height += 1
+        total.elapsed_seconds = time.monotonic() - started
+        return total
+
+    def index_head(self, count: int = 1) -> IndexReport:
+        head = self.node_height()
+        start = max(0, head - count + 1)
+        return self.index_range(start=start, end=head)
+
+    # -- balances ---------------------------------------------------------
+    def snapshot(self, address: str, height: int | None = None) -> dict[str, Any]:
+        balance = self.adapter.get_balance(address)
+        height = height if height is not None else (balance.height or self.node_height())
+        self.db.execute(
+            "INSERT OR REPLACE INTO balance_snapshots (chain, address, height, balance, observed_at) "
+            "VALUES (?,?,?,?,?)",
+            (self.adapter.chain, balance.address, height, str(balance.amount), utc_now()),
+        )
+        self._touch_address(balance.address, height)
+        self.db.commit()
+        return {
+            "chain": self.adapter.chain,
+            "address": balance.address,
+            "height": height,
+            "balance": str(balance.amount),
+            "observed_at": utc_now(),
+        }

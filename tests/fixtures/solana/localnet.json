@@ -1,0 +1,337 @@
+{
+ "note": "Written from the documented Solana JSON-RPC shapes, not captured from a validator: the machine had 1 GB of RAM. Account keys, signatures and slot numbers are synthetic; message and signature bytes match solders.",
+ "calls": [
+  {
+   "method": "getVersion",
+   "params": [],
+   "result": {
+    "solana-core": "2.1.13",
+    "feature-set": 1234
+   }
+  },
+  {
+   "method": "getSlot",
+   "params": [],
+   "result": 40
+  },
+  {
+   "method": "getBlockHeight",
+   "params": [],
+   "result": 40
+  },
+  {
+   "method": "getBalance",
+   "params": [
+    "FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF"
+   ],
+   "result": {
+    "context": {
+     "slot": 40
+    },
+    "value": 4998995000
+   }
+  },
+  {
+   "method": "getSignaturesForAddress",
+   "params": [
+    "FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF",
+    {
+     "limit": 10
+    }
+   ],
+   "result": [
+    {
+     "signature": "5PUpBRy23F3pL8uxinYSHKAH9kEDxAM6ao39soPjAmMSuNrC827QxmUYPQwFat1mQfxaPdQ9Zwk12wgk4KaRtosg",
+     "slot": 40,
+     "err": null,
+     "memo": null,
+     "blockTime": 1766000000
+    }
+   ]
+  },
+  {
+   "method": "getTransaction",
+   "params": [
+    "5PUpBRy23F3pL8uxinYSHKAH9kEDxAM6ao39soPjAmMSuNrC827QxmUYPQwFat1mQfxaPdQ9Zwk12wgk4KaRtosg",
+    {
+     "encoding": "jsonParsed",
+     "maxSupportedTransactionVersion": 0
+    }
+   ],
+   "result": {
+    "slot": 40,
+    "blockTime": 1766000000,
+    "version": "legacy",
+    "meta": {
+     "err": null,
+     "status": {
+      "Ok": null
+     },
+     "fee": 5000,
+     "preBalances": [
+      5000000000,
+      0,
+      1
+     ],
+     "postBalances": [
+      4998995000,
+      1000000,
+      1
+     ],
+     "preTokenBalances": [],
+     "postTokenBalances": [],
+     "logMessages": [
+      "Program 11111111111111111111111111111111 invoke [1]",
+      "Program 11111111111111111111111111111111 success"
+     ],
+     "innerInstructions": [],
+     "rewards": [],
+     "loadedAddresses": {
+      "writable": [],
+      "readonly": []
+     },
+     "computeUnitsConsumed": 150
+    },
+    "transaction": {
+     "signatures": [
+      "5PUpBRy23F3pL8uxinYSHKAH9kEDxAM6ao39soPjAmMSuNrC827QxmUYPQwFat1mQfxaPdQ9Zwk12wgk4KaRtosg"
+     ],
+     "message": {
+      "accountKeys": [
+       {
+        "pubkey": "FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF",
+        "signer": true,
+        "writable": true,
+        "source": "transaction"
+       },
+       {
+        "pubkey": "3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3",
+        "signer": false,
+        "writable": true,
+        "source": "transaction"
+       },
+       {
+        "pubkey": "11111111111111111111111111111111",
+        "signer": false,
+        "writable": false,
+        "source": "transaction"
+       }
+      ],
+      "recentBlockhash": "29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2",
+      "instructions": [
+       {
+        "program": "system",
+        "programId": "11111111111111111111111111111111",
+        "stackHeight": null,
+        "parsed": {
+         "type": "transfer",
+         "info": {
+          "source": "FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF",
+          "destination": "3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3",
+          "lamports": 1000000
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "method": "getBlock",
+   "params": [
+    40,
+    {
+     "encoding": "json",
+     "transactionDetails": "signatures",
+     "rewards": false,
+     "maxSupportedTransactionVersion": 0
+    }
+   ],
+   "result": {
+    "blockhash": "29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2",
+    "previousBlockhash": "25hjHpTATmkdET17ynDhf1MCuYNDn1z7wXfVw5iaxLAK",
+    "parentSlot": 39,
+    "blockTime": 1766000000,
+    "blockHeight": 40,
+    "signatures": [
+     "5PUpBRy23F3pL8uxinYSHKAH9kEDxAM6ao39soPjAmMSuNrC827QxmUYPQwFat1mQfxaPdQ9Zwk12wgk4KaRtosg"
+    ]
+   }
+  },
+  {
+   "method": "getBlock",
+   "params": [
+    40,
+    {
+     "encoding": "jsonParsed",
+     "transactionDetails": "full",
+     "rewards": false,
+     "maxSupportedTransactionVersion": 0
+    }
+   ],
+   "result": {
+    "blockhash": "29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2",
+    "previousBlockhash": "25hjHpTATmkdET17ynDhf1MCuYNDn1z7wXfVw5iaxLAK",
+    "parentSlot": 39,
+    "blockTime": 1766000000,
+    "blockHeight": 40,
+    "transactions": [
+     {
+      "slot": 40,
+      "blockTime": 1766000000,
+      "version": "legacy",
+      "meta": {
+       "err": null,
+       "status": {
+        "Ok": null
+       },
+       "fee": 5000,
+       "preBalances": [
+        5000000000,
+        0,
+        1
+       ],
+       "postBalances": [
+        4998995000,
+        1000000,
+        1
+       ],
+       "preTokenBalances": [],
+       "postTokenBalances": [],
+       "logMessages": [
+        "Program 11111111111111111111111111111111 invoke [1]",
+        "Program 11111111111111111111111111111111 success"
+       ],
+       "innerInstructions": [],
+       "rewards": [],
+       "loadedAddresses": {
+        "writable": [],
+        "readonly": []
+       },
+       "computeUnitsConsumed": 150
+      },
+      "transaction": {
+       "signatures": [
+        "5PUpBRy23F3pL8uxinYSHKAH9kEDxAM6ao39soPjAmMSuNrC827QxmUYPQwFat1mQfxaPdQ9Zwk12wgk4KaRtosg"
+       ],
+       "message": {
+        "accountKeys": [
+         {
+          "pubkey": "FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF",
+          "signer": true,
+          "writable": true,
+          "source": "transaction"
+         },
+         {
+          "pubkey": "3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3",
+          "signer": false,
+          "writable": true,
+          "source": "transaction"
+         },
+         {
+          "pubkey": "11111111111111111111111111111111",
+          "signer": false,
+          "writable": false,
+          "source": "transaction"
+         }
+        ],
+        "recentBlockhash": "29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2",
+        "instructions": [
+         {
+          "program": "system",
+          "programId": "11111111111111111111111111111111",
+          "stackHeight": null,
+          "parsed": {
+           "type": "transfer",
+           "info": {
+            "source": "FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF",
+            "destination": "3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3",
+            "lamports": 1000000
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "rewards": []
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3",
+    {
+     "encoding": "base64"
+    }
+   ],
+   "result": {
+    "context": {
+     "slot": 40
+    },
+    "value": {
+     "lamports": 1000000,
+     "owner": "11111111111111111111111111111111",
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": false,
+     "rentEpoch": 0,
+     "space": 0
+    }
+   }
+  },
+  {
+   "method": "getTokenAccountsByOwner",
+   "params": [
+    "FAe4sisG95oZ42w7buUn5qEE4TAnfTTFPiguZUHmhiF",
+    {
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    {
+     "encoding": "jsonParsed"
+    }
+   ],
+   "result": {
+    "context": {
+     "slot": 40
+    },
+    "value": []
+   }
+  },
+  {
+   "method": "simulateTransaction",
+   "params": [
+    "AA==",
+    {
+     "encoding": "base64",
+     "sigVerify": false,
+     "replaceRecentBlockhash": true,
+     "commitment": "processed"
+    }
+   ],
+   "result": {
+    "context": {
+     "slot": 40
+    },
+    "value": {
+     "err": null,
+     "logs": [
+      "Program log: hello from a program"
+     ],
+     "unitsConsumed": 120,
+     "returnData": {
+      "programId": "11111111111111111111111111111111",
+      "data": [
+       "AQ==",
+       "base64"
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,325 @@
+"""A small REST API and the dashboard, from the standard library.
+
+Routing is a pure function (:meth:`ApiApp.handle`), so the tests exercise every
+endpoint without opening a socket. The HTTP layer is a thin wrapper that turns
+that function's answer into JSON.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import threading
+import urllib.parse
+from collections.abc import Mapping, Sequence
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from chainlab import __version__
+from chainlab.adapters import create_adapter
+from chainlab.adapters.base import ChainAdapter
+from chainlab.chains import CHAIN_SPECS
+from chainlab.config import Config, load_config
+from chainlab.errors import (
+    CapabilityError,
+    ChainlabError,
+    ConfigError,
+    PolicyError,
+    RpcError,
+    TransportError,
+    ValidationError,
+)
+from chainlab.indexer import Database, Indexer
+from chainlab.indexer import analysis as analytics
+from chainlab.units import format_units
+
+WEB_ROOT = Path(__file__).with_name("web")
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str, kind: str = "error") -> None:
+        self.status = status
+        self.message = message
+        self.kind = kind
+        super().__init__(message)
+
+
+class ApiApp:
+    """Routes requests to adapters and the local index."""
+
+    def __init__(
+        self, config: Config | None = None, *, adapters: Mapping[str, ChainAdapter] | None = None
+    ) -> None:
+        self.config = config or load_config()
+        self._adapters: dict[str, ChainAdapter] = dict(adapters or {})
+        self._lock = threading.Lock()
+
+    # -- resources --------------------------------------------------------
+    def adapter(self, chain: str) -> ChainAdapter:
+        if chain not in CHAIN_SPECS:
+            raise ApiError(404, f"unknown chain {chain!r}", "not_found")
+        with self._lock:
+            if chain not in self._adapters:
+                self._adapters[chain] = create_adapter(chain, self.config.chain(chain))
+            return self._adapters[chain]
+
+    def database(self) -> Database:
+        return Database(self.config.database)
+
+    def close(self) -> None:
+        for adapter in self._adapters.values():
+            adapter.close()
+
+    # -- helpers ----------------------------------------------------------
+    def _with_units(self, chain: str, amount: int) -> dict[str, Any]:
+        spec = CHAIN_SPECS[chain]
+        return {
+            "amount": str(amount),
+            "formatted": format_units(amount, spec.decimals),
+            "symbol": spec.symbol,
+        }
+
+    # -- routes -----------------------------------------------------------
+    def handle(
+        self, method: str, path: str, query: Mapping[str, Sequence[str]] | None = None
+    ) -> tuple[int, Any]:
+        query = query or {}
+        parts = [part for part in path.split("/") if part]
+        try:
+            if method == "GET" and not parts:
+                return 200, ("html", (WEB_ROOT / "index.html").read_text(encoding="utf-8"))
+            if parts[:1] == ["static"]:
+                return 200, ("file", "/".join(parts[1:]))
+            if parts[:1] != ["api"]:
+                raise ApiError(404, f"no route for {path}", "not_found")
+            if method not in {"GET", "POST"}:
+                raise ApiError(405, "only GET and POST are supported", "method_not_allowed")
+            return self._api(method, parts[1:], query)
+        except ApiError as exc:
+            return exc.status, {"error": {"type": exc.kind, "message": exc.message}}
+        except PolicyError as exc:
+            return 403, {"error": {"type": "policy", "message": str(exc)}}
+        except (ValidationError, ConfigError) as exc:
+            return 400, {"error": {"type": "invalid", "message": str(exc)}}
+        except CapabilityError as exc:
+            return 409, {"error": {"type": "not_supported", "message": str(exc)}}
+        except (TransportError, RpcError) as exc:
+            return 503, {"error": {"type": "node", "message": str(exc)}}
+        except ChainlabError as exc:
+            return 500, {"error": {"type": "chainlab", "message": str(exc)}}
+
+    def _api(self, method: str, parts: Sequence[str], query: Mapping[str, Sequence[str]]) -> tuple[int, Any]:
+        if not parts:
+            raise ApiError(404, "no API route", "not_found")
+        head = parts[0]
+
+        if head == "version":
+            return 200, {"version": __version__, "mode": "self-hosted only"}
+
+        if head == "chains" and len(parts) == 1:
+            payload = []
+            for key, spec in CHAIN_SPECS.items():
+                entry: dict[str, Any] = {
+                    "chain": key,
+                    "name": spec.name,
+                    "kind": spec.kind,
+                    "symbol": spec.symbol,
+                    "network": spec.network,
+                    "endpoint": self.config.chain(key).endpoint,
+                }
+                try:
+                    entry["status"] = self.adapter(key).status()
+                    entry["reachable"] = True
+                except ChainlabError as exc:
+                    entry["reachable"] = False
+                    entry["error"] = str(exc)
+                payload.append(entry)
+            return 200, {"chains": payload}
+
+        if head == "chains" and len(parts) >= 3:
+            chain = parts[1]
+            adapter = self.adapter(chain)
+            action = parts[2]
+            if action == "status":
+                return 200, adapter.status()
+            if action == "capabilities":
+                return 200, {"chain": chain, "capabilities": adapter.capabilities()}
+            if action == "balance":
+                address = self._param(query, "address")
+                balance = adapter.get_balance(address)
+                return 200, {**balance.as_dict(), "units": self._with_units(chain, balance.amount)}
+            if action == "block":
+                raw = parts[3] if len(parts) > 3 else self._param(query, "height")
+                return 200, adapter.get_block(self._block_id(raw)).as_dict()
+            if action == "tx":
+                txid = parts[3] if len(parts) > 3 else self._param(query, "txid")
+                transaction = adapter.get_transaction(txid)
+                return 200, {
+                    **transaction.as_dict(),
+                    "units": self._with_units(chain, transaction.value),
+                }
+            if action == "history":
+                address = self._param(query, "address")
+                limit = int(self._param(query, "limit", default="25"))
+                entries = adapter.get_history(address, limit=limit)
+                return 200, {
+                    "chain": chain,
+                    "address": address,
+                    "history": [entry.as_dict() for entry in entries],
+                }
+            if action == "call":
+                target = self._param(query, "to")
+                data = self._param(query, "data", default="")
+                return 200, adapter.call_readonly(target, data).as_dict()
+            if action == "logs":
+                logs = adapter.get_logs(
+                    address=self._optional(query, "address"),
+                    from_height=int(self._param(query, "from", default="0")),
+                    to_height=self._param(query, "to", default="latest"),
+                )
+                return 200, {"chain": chain, "logs": [log.__dict__ for log in logs]}
+            raise ApiError(404, f"unknown chain route {action!r}", "not_found")
+
+        if head == "analysis" and len(parts) >= 2:
+            chain = parts[1]
+            if chain not in CHAIN_SPECS:
+                raise ApiError(404, f"unknown chain {chain!r}", "not_found")
+            topic = parts[2] if len(parts) > 2 else self._param(query, "topic", default="overview")
+            db = self.database()
+            try:
+                if topic == "address":
+                    address = parts[3] if len(parts) > 3 else self._param(query, "address")
+                    return 200, analytics.address_summary(db, chain, address)
+                if topic == "balance-history":
+                    address = parts[3] if len(parts) > 3 else self._param(query, "address")
+                    return 200, {
+                        "chain": chain,
+                        "address": address,
+                        "snapshots": analytics.balance_history(db, chain, address),
+                    }
+                if topic == "tx-counts":
+                    return 200, {"chain": chain, "days": analytics.transaction_counts(db, chain)}
+                if topic == "tokens":
+                    return 200, analytics.token_transfer_summary(db, chain, self._optional(query, "token"))
+                if topic == "events":
+                    return 200, {
+                        "chain": chain,
+                        "events": analytics.contract_events(
+                            db,
+                            chain,
+                            address=self._optional(query, "address"),
+                            topic0=self._optional(query, "topic0"),
+                        ),
+                    }
+                if topic == "top":
+                    return 200, {"chain": chain, "addresses": analytics.top_addresses(db, chain)}
+                if topic == "overview":
+                    return 200, analytics.index_overview(db, chain)
+                raise ApiError(404, f"unknown analysis topic {topic!r}", "not_found")
+            finally:
+                db.close()
+
+        if head == "index" and len(parts) >= 2:
+            chain = parts[1]
+            adapter = self.adapter(chain)
+            db = self.database()
+            try:
+                if method == "GET":
+                    return 200, analytics.index_overview(db, chain)
+                if method == "POST":
+                    limit_raw = self._optional(query, "limit")
+                    report = Indexer(db, adapter).index_range(limit=int(limit_raw) if limit_raw else None)
+                    return 200, report.as_dict()
+                raise ApiError(405, "use GET or POST", "method_not_allowed")
+            finally:
+                db.close()
+
+        raise ApiError(404, f"no route for /api/{'/'.join(parts)}", "not_found")
+
+    @staticmethod
+    def _param(query: Mapping[str, Sequence[str]], name: str, default: str | None = None) -> str:
+        values = query.get(name)
+        if values:
+            return values[0]
+        if default is not None:
+            return default
+        raise ApiError(400, f"missing required query parameter {name!r}", "invalid")
+
+    @staticmethod
+    def _optional(query: Mapping[str, Sequence[str]], name: str) -> str | None:
+        values = query.get(name)
+        return values[0] if values else None
+
+    @staticmethod
+    def _block_id(value: str) -> int | str:
+        return int(value) if value.isdigit() else value
+
+
+class Handler(BaseHTTPRequestHandler):
+    app: ApiApp
+    server_version = f"chainlab/{__version__}"
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
+        if getattr(self.server, "verbose", False):
+            super().log_message(format, *args)
+
+    def do_GET(self) -> None:
+        self._respond("GET")
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(length)
+        self._respond("POST")
+
+    def _respond(self, method: str) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        status, payload = self.app.handle(method, parsed.path, query)
+        if isinstance(payload, tuple) and payload and payload[0] == "file":
+            self._send_file(payload[1])
+            return
+        if isinstance(payload, tuple) and payload and payload[0] == "html":
+            self._send_bytes(status, payload[1].encode("utf-8"), "text/html; charset=utf-8")
+            return
+        self._send_bytes(status, json.dumps(payload, indent=2).encode("utf-8"), "application/json")
+
+    def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, name: str) -> None:
+        target = (WEB_ROOT / name).resolve()
+        if not str(target).startswith(str(WEB_ROOT.resolve())) or not target.is_file():
+            self.send_error(404)
+            return
+        content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        self._send_bytes(200, target.read_bytes(), content_type)
+
+
+class ApiServer(ThreadingHTTPServer):
+    daemon_threads = True
+    verbose = False
+
+
+def make_server(app: ApiApp, host: str = "127.0.0.1", port: int = 8080) -> ApiServer:
+    handler = type("BoundHandler", (Handler,), {"app": app})
+    return ApiServer((host, port), handler)
+
+
+def serve(app: ApiApp | None = None, host: str = "127.0.0.1", port: int = 8080) -> None:
+    app = app or ApiApp()
+    server = make_server(app, host, port)
+    print(f"chainlab dashboard on http://{host}:{port}  (Ctrl-C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nstopping")
+    finally:
+        server.server_close()
+        app.close()

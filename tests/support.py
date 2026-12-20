@@ -1,0 +1,138 @@
+"""Helpers shared by the tests: a replaying RPC client and a fake adapter."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedLog, NormalizedTransaction
+from chainlab.chains import get_chain_spec
+from chainlab.errors import RpcError
+from chainlab.models import Balance, Block, Transaction
+
+
+@dataclass
+class StubEndpoint:
+    label: str = "recorded"
+
+
+class RecordedClient:
+    """Serves recorded JSON-RPC responses keyed by method and parameters."""
+
+    def __init__(self, payload: dict[str, Any], label: str = "recorded") -> None:
+        self.endpoint = StubEndpoint(label)
+        self.recorded: dict[str, Any] = {}
+        self.unmatched: list[tuple[str, list[Any]]] = []
+        for entry in payload.get("calls", []):
+            self.recorded[self._key(entry["method"], entry["params"])] = entry["result"]
+
+    @classmethod
+    def from_file(cls, path: str) -> RecordedClient:
+        with open(path, encoding="utf-8") as handle:
+            return cls(json.load(handle), label=path.split("/")[-1])
+
+    @staticmethod
+    def _key(method: str, params: Sequence[Any]) -> str:
+        return method + "|" + json.dumps(list(params), sort_keys=True, default=str)
+
+    def call(self, method: str, *params: Any) -> Any:
+        key = self._key(method, list(params))
+        if key not in self.recorded:
+            self.unmatched.append((method, list(params)))
+            raise RpcError(method, -32601, f"no recorded response for {method} {params}")
+        return self.recorded[key]
+
+    def batch(self, calls: Iterable[tuple[str, Sequence[Any]]]) -> list[Any]:
+        return [self.call(method, *params) for method, params in calls]
+
+    def close(self) -> None:
+        return None
+
+
+class FakeAdapter(ChainAdapter):
+    """An adapter that produces deterministic blocks without a node."""
+
+    kind = "evm"
+
+    def __init__(self, chain: str = "ethereum", blocks: int = 3) -> None:
+        super().__init__(get_chain_spec(chain), client=type("C", (), {"endpoint": StubEndpoint()})())
+        self.blocks = blocks
+        self.height = blocks - 1
+        self.reorg_at: int | None = None
+
+    def capabilities(self) -> dict[str, str]:
+        return {"blocks": "fake", "balance": "fake", "history": "indexer"}
+
+    def get_block_height(self) -> int:
+        return self.height
+
+    def get_block(self, identifier: int | str) -> Block:
+        height = int(identifier)
+        return Block(
+            chain=self.chain,
+            height=height,
+            hash=self._hash(height),
+            parent_hash=self._hash(height - 1) if height else None,
+            timestamp=1_700_000_000 + height * 12,
+            tx_count=1,
+            txids=(f"0xtx{height}",),
+        )
+
+    def _hash(self, height: int) -> str:
+        suffix = "ff" if self.reorg_at is not None and height >= self.reorg_at else "00"
+        return f"0xblock{height}{suffix}"
+
+    def get_transaction(self, txid: str) -> Transaction:
+        height = int(txid.replace("0xtx", ""))
+        return Transaction(
+            chain=self.chain,
+            txid=txid,
+            block_height=height,
+            block_time=1_700_000_000 + height * 12,
+            from_address="0x" + "11" * 20,
+            to_address="0x" + "22" * 20,
+            value=10**18,
+            fee=21000 * 10**9,
+            status="confirmed",
+        )
+
+    def get_balance(self, address: str) -> Balance:
+        return Balance(chain=self.chain, address=address, amount=5 * 10**18, height=self.height)
+
+    def broadcast_transaction(self, raw: bytes | str) -> str:
+        return "0xdeadbeef"
+
+    def block_bundle(self, height: int) -> BlockBundle:
+        block = self.get_block(height)
+        transaction = NormalizedTransaction(
+            txid=f"0xtx{height}",
+            from_address="0x" + "11" * 20,
+            to_address="0x" + "22" * 20,
+            value=10**18,
+            fee=21000 * 10**9,
+            status="confirmed",
+            block_height=height,
+            block_time=block.timestamp,
+            outputs=(("0x" + "22" * 20, 10**18),) if height % 2 else (),
+            extra={"type": "0x2"},
+        )
+        logs = (
+            (
+                NormalizedLog(
+                    txid=f"0xtx{height}",
+                    log_index=0,
+                    address="0x" + "33" * 20,
+                    topics=(
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x000000000000000000000000" + "11" * 20,
+                        "0x000000000000000000000000" + "22" * 20,
+                    ),
+                    data="0x" + (1000).to_bytes(32, "big").hex(),
+                ),
+            )
+            if height == 2
+            else ()
+        )
+        return BlockBundle(block=block, transactions=(transaction,), logs=logs)

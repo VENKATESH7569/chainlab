@@ -1,0 +1,17 @@
+[package]
+name = "chainlab-example"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "chainlab_example"
+
+[dependencies]
+solana-program = "2"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+strip = true
