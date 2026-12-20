@@ -397,6 +397,12 @@ class BitcoinTransaction:
                     items.append(raw[offset : offset + item_len])
                     offset += item_len
                 txin.witness = tuple(items)
+            if not any(txin.witness for txin in inputs):
+                # Bitcoin Core: "Superfluous witness record". Without this check the
+                # marker and flag would be dropped on re-serializing, giving other bytes.
+                raise ValidationError(
+                    "transaction has the segwit marker but no witness data (superfluous witness record)"
+                )
         locktime = int.from_bytes(raw[offset : offset + 4], "little")
         offset += 4
         if offset != len(raw):
