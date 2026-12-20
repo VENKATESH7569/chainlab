@@ -134,7 +134,9 @@ the split.
 | Bitcoin signing and broadcast | built and signed a P2WPKH spend with chainlab's own code, the node accepted it, txid matched |
 | Solana message + signature bytes | byte-identical to `solders` (not a dependency) for the same inputs |
 | Solana adapter parsing and normalisation | against **recorded JSON-RPC shapes**; no validator ran here (1 GB of RAM), so these fixtures are written, not captured, and the file says so |
-| Indexer, analysis queries, API routes, CLI | 247 offline tests with sockets blocked |
+| Indexer, analysis queries, API routes, CLI | 254 offline tests with sockets blocked |
+| Reorg detection and repair | a real `evm_revert` reorg on anvil and a real `invalidateblock` reorg on regtest, both corrected: orphaned rows deleted, replacement rows indexed, one reorg event each (`scripts/live_reorg_check.py`) |
+| Finality | read from the node where it exposes it (`finalized` block tag, `finalized` commitment), otherwise height minus the chain's finality depth; the regtest run reported a finalized height 5 blocks behind the tip |
 | Crypto and transaction encoders | published vectors: EIP-155, BIP143, RFC 8032, BIP-173, BIP-350, Keccak, RIPEMD-160, RLP (`chainlab selftest`) |
 | `docker compose up` | **not run here.** The compose file is validated as YAML and every service has a health check, but no Docker exists on the build machine, so it is documented, not proven |
 | A mainnet node | **not run here.** The code path is the same; the machine is not |

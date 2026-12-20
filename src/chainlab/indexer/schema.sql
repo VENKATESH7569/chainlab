@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS chains (
     endpoint TEXT NOT NULL,
     first_height INTEGER,
     last_height INTEGER,
+    finality_depth INTEGER,
     updated_at TEXT
 );
 
@@ -103,7 +104,21 @@ CREATE TABLE IF NOT EXISTS index_state (
     chain TEXT PRIMARY KEY,
     last_height INTEGER,
     last_hash TEXT,
+    finalized_height INTEGER,
     updated_at TEXT
+);
+
+-- Every time the node's chain disagreed with what the index had stored: the
+-- height it happened at, both hashes, and how deep below the tip it was. A
+-- reorg the index corrected is evidence, not an error to hide.
+CREATE TABLE IF NOT EXISTS reorg_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chain TEXT NOT NULL,
+    height INTEGER NOT NULL,
+    old_hash TEXT NOT NULL,
+    new_hash TEXT NOT NULL,
+    depth INTEGER NOT NULL,
+    detected_at TEXT NOT NULL
 );
 
 -- Address activity: how much an address sent and received, in transaction counts.

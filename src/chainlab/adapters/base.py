@@ -78,6 +78,7 @@ class ChainAdapter(abc.ABC):
             "decimals": self.spec.decimals,
             "network": self.spec.network,
             "endpoint": self.endpoint,
+            "finality_depth": self.finality_depth,
             "capabilities": self.capabilities(),
         }
 
@@ -104,6 +105,26 @@ class ChainAdapter(abc.ABC):
     @abc.abstractmethod
     def block_bundle(self, height: int) -> BlockBundle:
         """A block plus what the indexer needs from it, normalised."""
+
+    @property
+    def finality_depth(self) -> int:
+        """Blocks below the tip that this chain treats as settled.
+
+        A reorg at or below this depth is not expected; above it, one is
+        normal and the indexer corrects for it.
+        """
+        return self.spec.finality_depth
+
+    def get_block_hash(self, height: int) -> str:
+        """The node's hash for *height*, without fetching the whole block."""
+        return self.get_block(height).hash
+
+    def finalized_height(self) -> int | None:
+        """The highest height the node itself calls final, if it says so."""
+        height = self.get_block_height()
+        if self.finality_depth <= 0:
+            return height
+        return max(0, height - self.finality_depth + 1)
 
     def get_history(self, address: str, limit: int = 25) -> list[HistoryEntry]:
         raise CapabilityError(

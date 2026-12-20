@@ -22,6 +22,26 @@ TRANSFER_TOPIC_SHORT = TRANSFER_TOPIC[2:]
 
 
 @dataclass
+class ReorgEvent:
+    chain: str
+    height: int
+    old_hash: str
+    new_hash: str
+    depth: int
+    detected_at: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "chain": self.chain,
+            "height": self.height,
+            "old_hash": self.old_hash,
+            "new_hash": self.new_hash,
+            "depth": self.depth,
+            "detected_at": self.detected_at,
+        }
+
+
+@dataclass
 class IndexReport:
     chain: str
     from_height: int
@@ -31,6 +51,8 @@ class IndexReport:
     outputs: int = 0
     logs: int = 0
     token_transfers: int = 0
+    reorgs: int = 0
+    finalized_height: int | None = None
     elapsed_seconds: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
@@ -43,6 +65,8 @@ class IndexReport:
             "outputs": self.outputs,
             "logs": self.logs,
             "token_transfers": self.token_transfers,
+            "reorgs": self.reorgs,
+            "finalized_height": self.finalized_height,
             "elapsed_seconds": round(self.elapsed_seconds, 3),
         }
 
@@ -72,6 +96,103 @@ class Indexer:
     def next_height(self) -> int:
         state = self.state()
         return 0 if state["last_height"] is None else int(state["last_height"]) + 1
+
+    # -- reorg handling ---------------------------------------------------
+    def _stored_hash(self, height: int) -> str | None:
+        row = self.db.query(
+            "SELECT hash FROM blocks WHERE chain = ? AND height = ?", (self.adapter.chain, height)
+        )
+        return None if not row else str(row[0]["hash"])
+
+    def _first_indexed_height(self) -> int:
+        value = self.db.scalar(
+            "SELECT MIN(height) FROM blocks WHERE chain = ?", (self.adapter.chain,)
+        )
+        return 0 if value is None else int(value)
+
+    def verify_tip(self, window: int | None = None) -> list[ReorgEvent]:
+        """Compare stored blocks near the tip with the node, and correct them.
+
+        The node is the authority. If a stored hash no longer matches, every
+        block at that height and above sits on an abandoned fork: those rows
+        are deleted and the height is rewound, so the next pass rebuilds them
+        from what the node actually has. Blocks at or below the chain's
+        finality depth are not re-examined unless the window is widened.
+        """
+        state = self.state()
+        if state["last_height"] is None:
+            return []
+        last = int(state["last_height"])
+        depth = self.adapter.finality_depth
+        span = window if window is not None else max(depth + 1, 12)
+        first = max(self._first_indexed_height(), last - span + 1)
+        for height in range(first, last + 1):
+            stored = self._stored_hash(height)
+            if stored is None:
+                continue
+            node_hash = self.adapter.get_block_hash(height)
+            if node_hash == stored:
+                continue
+            return [self._correct_from(height, stored, node_hash, depth=last - height + 1)]
+        return []
+
+    def _correct_from(self, height: int, old_hash: str, new_hash: str, depth: int) -> ReorgEvent:
+        chain = self.adapter.chain
+        self._delete_from(height)
+        event = ReorgEvent(
+            chain=chain,
+            height=height,
+            old_hash=old_hash,
+            new_hash=new_hash,
+            depth=depth,
+            detected_at=utc_now(),
+        )
+        self.db.execute(
+            "INSERT INTO reorg_events (chain, height, old_hash, new_hash, depth, detected_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (chain, event.height, event.old_hash, event.new_hash, event.depth, event.detected_at),
+        )
+        self.db.execute(
+            "UPDATE index_state SET last_height = ?, last_hash = ?, updated_at = ? WHERE chain = ?",
+            (
+                height - 1 if height > 0 else None,
+                self._stored_hash(height - 1) if height > 0 else None,
+                utc_now(),
+                chain,
+            ),
+        )
+        self.db.commit()
+        return event
+
+    def _delete_from(self, height: int) -> None:
+        """Drop every row at or above *height* for this chain."""
+        chain = self.adapter.chain
+        txids = [
+            row["txid"]
+            for row in self.db.query(
+                "SELECT txid FROM transactions WHERE chain = ? AND height >= ?", (chain, height)
+            )
+        ]
+        for txid in txids:
+            self.db.execute(
+                "DELETE FROM transaction_outputs WHERE chain = ? AND txid = ?", (chain, txid)
+            )
+            self.db.execute("DELETE FROM contract_logs WHERE chain = ? AND txid = ?", (chain, txid))
+            self.db.execute(
+                "DELETE FROM token_transfers WHERE chain = ? AND txid = ?", (chain, txid)
+            )
+        self.db.execute("DELETE FROM transactions WHERE chain = ? AND height >= ?", (chain, height))
+        self.db.execute("DELETE FROM blocks WHERE chain = ? AND height >= ?", (chain, height))
+        self.db.execute(
+            "DELETE FROM balance_snapshots WHERE chain = ? AND height >= ?", (chain, height)
+        )
+
+    def reorgs(self, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT * FROM reorg_events WHERE chain = ? ORDER BY id DESC LIMIT ?",
+            (self.adapter.chain, limit),
+        )
+        return [dict(row) for row in rows]
 
     # -- writing ----------------------------------------------------------
     def _register_chain(self) -> None:
@@ -226,9 +347,13 @@ class Indexer:
         end: int | None = None,
         *,
         limit: int | None = None,
+        verify: bool = True,
         progress: Callable[[IndexReport], None] | None = None,
     ) -> IndexReport:
         self._register_chain()
+        events: list[ReorgEvent] = []
+        if verify and start is None:
+            events = self.verify_tip()
         first = self.next_height() if start is None else start
         last = self.node_height() if end is None else min(end, self.node_height())
         if limit is not None:
@@ -247,8 +372,27 @@ class Indexer:
             if progress:
                 progress(report)
             height += 1
+        total.reorgs = len(events)
+        total.finalized_height = self.record_finality()
         total.elapsed_seconds = time.monotonic() - started
         return total
+
+    def record_finality(self) -> int | None:
+        """Ask the node what it considers final, and store that with the index."""
+        try:
+            finalized = self.adapter.finalized_height()
+        except Exception:  # noqa: BLE001 - a node that cannot say must not stop indexing
+            return None
+        self.db.execute(
+            "UPDATE index_state SET finalized_height = ? WHERE chain = ?",
+            (finalized, self.adapter.chain),
+        )
+        self.db.execute(
+            "UPDATE chains SET finality_depth = ? WHERE chain = ?",
+            (self.adapter.finality_depth, self.adapter.chain),
+        )
+        self.db.commit()
+        return finalized
 
     def index_head(self, count: int = 1) -> IndexReport:
         head = self.node_height()

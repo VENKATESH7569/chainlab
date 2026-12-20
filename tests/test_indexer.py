@@ -159,3 +159,93 @@ def test_bitcoin_bundles_are_called_with_input_resolution(db: Database) -> None:
     adapter = BitcoinLike(chain="bitcoin", blocks=2)
     Indexer(db, adapter, resolve_bitcoin_inputs=True).index_range()
     assert calls == [True, True]
+
+# -- reorg handling -------------------------------------------------------
+
+
+def test_verify_tip_is_quiet_when_the_chain_has_not_moved(db: Database, adapter: FakeAdapter) -> None:
+    indexer = Indexer(db, adapter)
+    indexer.index_range()
+    assert indexer.verify_tip() == []
+
+
+def test_reorg_is_detected_and_the_index_corrects_itself(db: Database, adapter: FakeAdapter) -> None:
+    indexer = Indexer(db, adapter)
+    indexer.index_range()
+    orphaned_txids = {
+        row["txid"] for row in db.query("SELECT txid FROM transactions WHERE height >= 1")
+    }
+    kept_hash = db.query("SELECT hash FROM blocks WHERE height = 0")[0]["hash"]
+
+    # The node abandons blocks 1 and 2 and builds three new ones on block 0.
+    adapter.fork(1, new_height=3)
+    report = indexer.index_range()
+
+    assert report.reorgs == 1
+    assert db.scalar("SELECT hash FROM blocks WHERE height = 0") == kept_hash  # below the fork
+    assert db.scalar("SELECT COUNT(*) FROM blocks") == 4
+    live_txids = {row["txid"] for row in db.query("SELECT txid FROM transactions")}
+    assert orphaned_txids.isdisjoint(live_txids)
+    assert db.scalar("SELECT last_height FROM index_state WHERE chain = 'ethereum'") == 3
+
+
+def test_reorg_event_records_both_hashes(db: Database, adapter: FakeAdapter) -> None:
+    indexer = Indexer(db, adapter)
+    indexer.index_range()
+    before = db.query("SELECT hash FROM blocks WHERE height = 2")[0]["hash"]
+    adapter.fork(2, new_height=2)
+    indexer.index_range()
+    events = indexer.reorgs()
+    assert len(events) == 1
+    assert events[0]["height"] == 2
+    assert events[0]["old_hash"] == before
+    assert events[0]["new_hash"] != before
+    assert events[0]["depth"] >= 1
+
+
+def test_reorg_from_genesis_replaces_everything(db: Database, adapter: FakeAdapter) -> None:
+    indexer = Indexer(db, adapter)
+    indexer.index_range()
+    adapter.fork(0, new_height=2)
+    report = indexer.index_range()
+    assert report.reorgs == 1
+    assert db.scalar("SELECT COUNT(*) FROM blocks") == 3
+    assert db.scalar("SELECT COUNT(*) FROM transactions") == 3
+
+
+def test_the_window_sets_how_precisely_the_fork_point_is_found(
+    db: Database, adapter: FakeAdapter
+) -> None:
+    """A narrow window still corrects; it just rewinds less precisely.
+
+    Block hashes commit to their parents, so a changed tip means a changed
+    chain. Scanning from the bottom of the window upward finds the earliest
+    divergence, which is the fork point; a one-block window finds the tip and
+    rewinds there, and the pass that follows corrects the rest.
+    """
+    indexer = Indexer(db, adapter)
+    indexer.index_range()
+    adapter.fork(0, new_height=2)
+    events = indexer.verify_tip(window=1)
+    assert len(events) == 1
+    assert events[0].height == 2  # the tip is all a one-block window looked at
+    # The next pass, with the default window, finds the real fork point.
+    assert indexer.verify_tip()[0].height == 0
+
+
+def test_finality_is_recorded_from_the_adapter(db: Database, adapter: FakeAdapter) -> None:
+    report = Indexer(db, adapter).index_range()
+    # FakeAdapter claims a finality depth of 2, so height 2 leaves height 1 final.
+    assert report.finalized_height == 1
+    state = db.query("SELECT finalized_height FROM index_state WHERE chain = 'ethereum'")[0]
+    assert state["finalized_height"] == 1
+
+
+def test_overview_reports_reorgs(db: Database, adapter: FakeAdapter) -> None:
+    indexer = Indexer(db, adapter)
+    indexer.index_range()
+    adapter.fork(2, new_height=2)
+    indexer.index_range()
+    overview = analytics.index_overview(db, "ethereum")
+    assert overview["reorgs_total"] == 1
+    assert overview["reorgs_recent"][0]["height"] == 2

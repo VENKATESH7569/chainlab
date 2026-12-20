@@ -83,6 +83,38 @@ Against the two live nodes:
   balance lookup and the index status. The screenshot in the README was taken
   from that session (`docs/dashboard.png`).
 
+## 6. Reorg correction, on real devnets
+
+`scripts/live_reorg_check.py` builds a reorg on a real node and checks that the
+index repairs itself. Not a fake adapter, not a mocked hash.
+
+**EVM, anvil.** Indexed the devnet, took an `evm_snapshot`, sent a transfer,
+mined it, indexed again (height 2), then `evm_revert` and sent a
+different transfer. The node's block at height 1 and everything above it came
+back with different hashes. The next `index_range()` found the divergence,
+recorded one reorg event (fork height 1, depth 2), deleted
+the orphaned rows and re-indexed:
+
+- old block hash `0x86e700267dfe338b…` replaced by `0x61c24b11f5cd29b1…`
+- the orphaned transaction: 0 rows left in the index
+- the replacement transaction: 1 row, at the right height
+
+**Bitcoin, regtest.** Indexed 102 blocks to height 101, then
+`invalidateblock` on the tip and mined a different block on the same parent.
+The next `index_range()` recorded one reorg (fork height 101,
+depth 1), dropped the orphaned coinbase
+(`425781124f805ebfbd…`, 0 rows left) and indexed the
+replacement (`b690dcf69924a68a41…`). Blocks below the fork were untouched.
+
+The node was left as found with `reconsiderblock`. Both runs are reproducible
+with the commands below; the raw output is saved in `docs/reorg-run.json`.
+
+Finality: `finalized_height` is read from the node where it can be
+(`eth_getBlockByNumber("finalized")`, `getSlot` at `finalized` commitment) and
+otherwise computed as height minus the chain's finality depth (bitcoin 6,
+bnb 15, solana 32, ethereum 0). On regtest the index reported
+finalized height 96 at tip 101.
+
 ## What was NOT verified here
 
 - **`docker compose up`.** No Docker on this machine. The file is valid YAML,
@@ -103,9 +135,11 @@ Against the two live nodes:
 bitcoind -regtest -datadir=/tmp/btcreg -txindex=1 -rpcuser=dev -rpcpassword=dev -daemon
 anvil --port 8545 --chain-id 31337 &
 
-# the two live checks
+# the live checks
 python scripts/live_evm_check.py
 python scripts/live_bitcoin_check.py
+python scripts/live_reorg_check.py    # reorgs both devnets and checks the repair
 ```
 
 Recorded: 2026-12-20, from the sessions that also produced the fixtures.
+Reorg section added the same day, from a second session on the same nodes.

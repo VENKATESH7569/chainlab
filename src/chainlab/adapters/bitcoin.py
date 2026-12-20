@@ -150,6 +150,14 @@ class BitcoinAdapter(ChainAdapter):
             ),
         )
 
+    def get_block_hash(self, height: int) -> str:
+        return str(self.client.call("getblockhash", height))
+
+    def finalized_height(self) -> int | None:
+        height = self.get_block_height()
+        depth = max(1, self.finality_depth)
+        return max(0, height - depth + 1)
+
     def get_utxos(self, address: str) -> list[dict[str, Any]]:
         btc_tx.address_to_script_pubkey(address, self.network)
         result = self.client.call("scantxoutset", "start", [f"addr({address})"])

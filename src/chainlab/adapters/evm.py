@@ -14,7 +14,7 @@ from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedLog, Nor
 from chainlab.chains import ChainSpec
 from chainlab.config import ChainConfig
 from chainlab.crypto import secp256k1
-from chainlab.errors import CapabilityError, ValidationError
+from chainlab.errors import CapabilityError, RpcError, ValidationError
 from chainlab.models import Balance, Block, HistoryEntry, ReadOnlyResult, Transaction
 from chainlab.rpc import JsonRpcClient
 from chainlab.units import format_units
@@ -156,6 +156,22 @@ class EvmAdapter(ChainAdapter):
             f"run `chainlab index run --chain {self.chain}` and then "
             f"`chainlab analysis address --chain {self.chain} --address {address}`"
         )
+
+    def get_block_hash(self, height: int) -> str:
+        payload = self.client.call("eth_getBlockByNumber", hex(height), False)
+        if payload is None:
+            raise ValidationError(f"block {height} not found on {self.chain}")
+        return str(payload["hash"])
+
+    def finalized_height(self) -> int | None:
+        """Ask the node for its `finalized` block; fall back to the depth."""
+        try:
+            payload = self.client.call("eth_getBlockByNumber", "finalized", False)
+        except RpcError:
+            return super().finalized_height()
+        if not payload:
+            return super().finalized_height()
+        return int(_int(payload["number"]) or 0)
 
     def get_code(self, address: str) -> str:
         return self.client.call("eth_getCode", secp256k1.validate_address(address), "latest")

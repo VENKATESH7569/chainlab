@@ -171,6 +171,9 @@ def cmd_index(args: argparse.Namespace) -> int:
         if args.action == "status":
             _print(analytics.index_overview(db, args.chain), args.json)
             return 0
+        if args.action == "reorgs":
+            _print({"chain": args.chain, "reorgs": Indexer(db, _adapter(args)).reorgs()}, args.json)
+            return 0
         adapter = _adapter(args)
         indexer = Indexer(db, adapter)
         if args.action == "snapshot":
@@ -186,6 +189,8 @@ def cmd_index(args: argparse.Namespace) -> int:
         )
         if args.address:
             indexer.snapshot(args.address)
+        if not args.json and report.reorgs:
+            print(f"corrected {report.reorgs} reorg(s) at the tip before indexing", file=sys.stderr)
         _print(report.as_dict(), args.json)
         return 0
     finally:
@@ -339,7 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
     keys.set_defaults(func=cmd_keys)
 
     index = with_json(sub.add_parser("index", help="index blocks into the local database"))
-    index.add_argument("action", choices=["run", "status", "snapshot"])
+    index.add_argument("action", choices=["run", "status", "reorgs", "snapshot"])
     index.add_argument("--chain", required=True)
     index.add_argument("--start")
     index.add_argument("--end")

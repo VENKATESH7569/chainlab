@@ -27,6 +27,7 @@ class ChainSpec:
     default_endpoint: str
     decimals: int
     chain_id: int | None = None
+    finality_depth: int = 0
     notes: str = ""
 
     @property
@@ -44,6 +45,7 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         default_endpoint="http://127.0.0.1:8545",
         decimals=18,
         chain_id=31337,
+        finality_depth=0,
         notes="anvil or geth --dev by default; point at your own node for mainnet",
     ),
     "bnb": ChainSpec(
@@ -55,6 +57,7 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         default_endpoint="http://127.0.0.1:8546",
         decimals=18,
         chain_id=56,
+        finality_depth=15,
         notes="BSC node software behind the same EVM adapter; a second devnet by default",
     ),
     "bitcoin": ChainSpec(
@@ -65,6 +68,7 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         network="regtest",
         default_endpoint="http://127.0.0.1:18443",
         decimals=8,
+        finality_depth=6,
         notes="Bitcoin Core regtest; scripts only, no general smart contracts",
     ),
     "solana": ChainSpec(
@@ -75,6 +79,7 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         network="localnet",
         default_endpoint="http://127.0.0.1:8899",
         decimals=9,
+        finality_depth=32,
         notes="solana-test-validator; programs, not EVM contracts",
     ),
 }

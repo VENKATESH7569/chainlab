@@ -225,6 +225,8 @@ class ApiApp:
             adapter = self.adapter(chain)
             db = self.database()
             try:
+                if method == "GET" and len(parts) >= 3 and parts[2] == "reorgs":
+                    return 200, {"chain": chain, "reorgs": Indexer(db, adapter).reorgs()}
                 if method == "GET":
                     return 200, analytics.index_overview(db, chain)
                 if method == "POST":

@@ -32,7 +32,22 @@ class Database:
 
     def apply_schema(self) -> None:
         self.connection.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        self._migrate()
         self.connection.commit()
+
+    def _migrate(self) -> None:
+        """Add columns a newer version needs to an index file made by an older one."""
+        wanted = {
+            "chains": {"finality_depth": "INTEGER"},
+            "index_state": {"finalized_height": "INTEGER"},
+        }
+        for table, columns in wanted.items():
+            existing = {
+                row["name"] for row in self.connection.execute(f"PRAGMA table_info({table})")
+            }
+            for column, sql_type in columns.items():
+                if column not in existing:
+                    self.connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
 
     def execute(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Cursor:
         return self.connection.execute(sql, params)

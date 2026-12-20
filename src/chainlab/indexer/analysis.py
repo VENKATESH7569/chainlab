@@ -133,13 +133,19 @@ def top_addresses(db: Database, chain: str, *, limit: int = 10) -> list[dict[str
 
 
 def index_overview(db: Database, chain: str) -> dict[str, Any]:
+    state_rows = db.query("SELECT * FROM index_state WHERE chain = ?", (chain,))
+    reorg_rows = db.query(
+        "SELECT height, old_hash, new_hash, depth, detected_at FROM reorg_events "
+        "WHERE chain = ? ORDER BY id DESC LIMIT 5",
+        (chain,),
+    )
     return {
         "chain": chain,
         "blocks": db.scalar("SELECT COUNT(*) FROM blocks WHERE chain = ?", (chain,)),
         "transactions": db.scalar("SELECT COUNT(*) FROM transactions WHERE chain = ?", (chain,)),
         "contract_logs": db.scalar("SELECT COUNT(*) FROM contract_logs WHERE chain = ?", (chain,)),
         "token_transfers": db.scalar("SELECT COUNT(*) FROM token_transfers WHERE chain = ?", (chain,)),
-        "state": dict(db.query("SELECT * FROM index_state WHERE chain = ?", (chain,))[0])
-        if db.query("SELECT * FROM index_state WHERE chain = ?", (chain,))
-        else None,
+        "reorgs_total": db.scalar("SELECT COUNT(*) FROM reorg_events WHERE chain = ?", (chain,)),
+        "reorgs_recent": [dict(row) for row in reorg_rows],
+        "state": dict(state_rows[0]) if state_rows else None,
     }

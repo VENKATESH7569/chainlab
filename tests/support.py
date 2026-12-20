@@ -61,6 +61,10 @@ class FakeAdapter(ChainAdapter):
         self.blocks = blocks
         self.height = blocks - 1
         self.reorg_at: int | None = None
+        # fork() changes every hash at and above a height, which is what a
+        # reorg looks like from the node's side.
+        self.fork_height: int | None = None
+        self.generation = 0
 
     def capabilities(self) -> dict[str, str]:
         return {"blocks": "fake", "balance": "fake", "history": "indexer"}
@@ -80,9 +84,28 @@ class FakeAdapter(ChainAdapter):
             txids=(f"0xtx{height}",),
         )
 
+    def fork(self, height: int, new_height: int | None = None) -> None:
+        """Simulate a reorg: new hashes from *height* up, optionally a longer chain."""
+        self.fork_height = height
+        self.generation += 1
+        if new_height is not None:
+            self.height = new_height
+
     def _hash(self, height: int) -> str:
         suffix = "ff" if self.reorg_at is not None and height >= self.reorg_at else "00"
-        return f"0xblock{height}{suffix}"
+        fork = (
+            f"g{self.generation}"
+            if self.fork_height is not None and height >= self.fork_height
+            else ""
+        )
+        return f"0xblock{height}{suffix}{fork}"
+
+    def get_block_hash(self, height: int) -> str:
+        return self._hash(height)
+
+    @property
+    def finality_depth(self) -> int:
+        return 2
 
     def get_transaction(self, txid: str) -> Transaction:
         height = int(txid.replace("0xtx", ""))
@@ -106,8 +129,9 @@ class FakeAdapter(ChainAdapter):
 
     def block_bundle(self, height: int) -> BlockBundle:
         block = self.get_block(height)
+        forked = self.fork_height is not None and height >= self.fork_height
         transaction = NormalizedTransaction(
-            txid=f"0xtx{height}",
+            txid=f"0xtx{height}" + (f"g{self.generation}" if forked else ""),
             from_address="0x" + "11" * 20,
             to_address="0x" + "22" * 20,
             value=10**18,

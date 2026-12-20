@@ -196,6 +196,28 @@ class SolanaAdapter(ChainAdapter):
             )
         return entries
 
+    def get_block_hash(self, height: int) -> str:
+        payload = self.client.call(
+            "getBlock",
+            height,
+            {
+                "encoding": "json",
+                "transactionDetails": "none",
+                "rewards": False,
+                "maxSupportedTransactionVersion": 0,
+            },
+        )
+        if payload is None:
+            raise ValidationError(f"slot {height} is not available on this node")
+        return str(payload.get("blockhash", ""))
+
+    def finalized_height(self) -> int | None:
+        """The node's finalized slot, which is what a reorg cannot reach past."""
+        try:
+            return int(self.client.call("getSlot", {"commitment": "finalized"}))
+        except RpcError:
+            return super().finalized_height()
+
     def get_account_info(self, address: str) -> dict[str, Any]:
         key = sol_tx.pubkey(address)
         result = self.client.call("getAccountInfo", sol_tx.address_of(key), {"encoding": "base64"})
