@@ -115,10 +115,16 @@ def read_varint(data: bytes, offset: int) -> tuple[int, int]:
     first = data[offset]
     if first < 0xFD:
         return first, offset + 1
-    width = {0xFD: 2, 0xFE: 4, 0xFF: 8}[first]
+    width, least = {0xFD: (2, 0xFD), 0xFE: (4, 0x10000), 0xFF: (8, 0x100000000)}[first]
     if offset + 1 + width > len(data):
         raise ValidationError("varint is truncated")
-    return int.from_bytes(data[offset + 1 : offset + 1 + width], "little"), offset + 1 + width
+    value = int.from_bytes(data[offset + 1 : offset + 1 + width], "little")
+    if value < least:
+        # Bitcoin Core refuses these ("non-canonical ReadCompactSize()"): with two
+        # spellings of one count, the same transaction would have two byte forms,
+        # and re-serializing would give a txid other than the bytes' own.
+        raise ValidationError(f"varint {value} is written in {width + 1} bytes (non-canonical)")
+    return value, offset + 1 + width
 
 
 def push_data(data: bytes) -> bytes:

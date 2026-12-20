@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chainlab"
-version = "0.3.0"
+version = "0.3.1"
 description = "Self-hosted multi-chain interaction and analysis over your own nodes. No explorers, no hosted RPC, no paid services."
 readme = "README.md"
 requires-python = ">=3.10"
