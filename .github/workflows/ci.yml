@@ -75,3 +75,66 @@ jobs:
       - run: pip install build twine
       - run: python -m build
       - run: python -m twine check dist/*
+
+  devnets:
+    name: live checks against real devnets
+    runs-on: ubuntu-latest
+    # This job has NOT been run: it was written on a machine with no Docker and
+    # no CI runner. It is the same script and the same commands as the local
+    # runs recorded in docs/verification.md, on the runner GitHub documents
+    # (2 cores, 7 GB, ubuntu-24.04). anvil (33 MB) and bitcoind (16 MB) fit with
+    # room to spare; a Solana validator does not, which is why localnet is a
+    # documented local target and not a job here. docs/ci.md says all of it.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+
+      - name: Install Foundry (anvil, cast, forge)
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install bitcoind 28.1 and check its hash
+        run: |
+          set -euo pipefail
+          url=https://bitcoincore.org/bin/bitcoin-core-28.1/bitcoin-28.1-x86_64-linux-gnu.tar.gz
+          curl -fsSLO "$url"
+          echo "07f77afd326639145b9ba9562912b2ad2ccec47b8a305bd075b4f4cb127b7ed7  bitcoin-28.1-x86_64-linux-gnu.tar.gz" | sha256sum -c -
+          tar -xzf bitcoin-28.1-x86_64-linux-gnu.tar.gz
+          mkdir -p "$HOME/bin"
+          install -m755 bitcoin-28.1/bin/bitcoind bitcoin-28.1/bin/bitcoin-cli "$HOME/bin/"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Start the devnets
+        run: scripts/devnets.sh start
+
+      - name: EVM adapter and contract toolkit
+        run: python scripts/live_evm_check.py > /tmp/live_evm.json
+
+      - name: Bitcoin adapter, signing and broadcast
+        run: python scripts/live_bitcoin_check.py > /tmp/live_bitcoin.json
+
+      - name: "Reorgs: detect and repair on both devnets"
+        run: python scripts/live_reorg_check.py > /tmp/live_reorg.json
+
+      - name: Tokens, NFTs and the marketplace, end to end
+        run: python scripts/devnet_lifecycle.py > /tmp/live_lifecycle.json
+
+      - name: Deployed code matches the artifacts
+        run: python scripts/verify_contracts.py --deployments /tmp/chainlab-deployments.json > /tmp/live_verify.json
+
+      - name: Stop the devnets
+        if: always()
+        run: scripts/devnets.sh stop
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-run-output
+          path: |
+            /tmp/live_evm.json
+            /tmp/live_bitcoin.json
+            /tmp/live_reorg.json
+            /tmp/live_lifecycle.json
+            /tmp/live_verify.json

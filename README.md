@@ -147,7 +147,8 @@ the split.
 | Finality | read from the node where it exposes it (`finalized` block tag, `finalized` commitment), otherwise height minus the chain's finality depth; the regtest run reported a finalized height 5 blocks behind the tip |
 | Crypto and transaction encoders | published vectors: EIP-155, BIP143, RFC 8032, BIP-173, BIP-350, Keccak, RIPEMD-160, RLP (`chainlab selftest`) |
 | `docker compose up` | **not run here.** The compose file is validated as YAML and every service has a health check, but no Docker exists on the build machine, so it is documented, not proven |
-| A mainnet node | **not run here.** The code path is the same; the machine is not |
+| A mainnet node | **not run here.** The code path is the same; the machine is not. `docs/mainnet.md` has the step-by-step runbook for someone who has one, and says which numbers are ranges rather than measurements |
+| The devnet CI job | **written, not executed.** No runner was available here; the job runs the same `scripts/devnets.sh` and the same five live scripts that were run locally, whose outputs are committed (`docs/ci.md`) |
 
 `docs/verification.md` records the exact commands and the outputs of every
 live run, so you can repeat them. The example contracts under `contracts/`
