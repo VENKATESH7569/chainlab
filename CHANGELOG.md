@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+
+- **A raw Bitcoin transaction with a CompactSize count written longer than it
+  needs to be is refused**, as Bitcoin Core refuses it ("non-canonical
+  ReadCompactSize()"). It used to deserialize, then re-serialize to other
+  bytes, so the txid shown was not the hash of the transaction given. Found by
+  fuzzing with [sec-lab](https://github.com/simomistralii/sec-lab).
+
 ## 0.3.0
 
 ### Added

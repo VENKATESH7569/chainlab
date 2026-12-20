@@ -201,3 +201,37 @@ def test_describe_transaction_reports_outputs() -> None:
     assert described["version"] == 1
     assert len(described["outputs"]) == 2  # type: ignore[arg-type]
     assert described["outputs"][0]["type"] == "p2pkh"  # type: ignore[index]
+
+
+# -- CompactSize: the shortest spelling only, as Bitcoin Core reads it ---------
+# Found by fuzzing with sec-lab (https://github.com/simomistralii/sec-lab): the
+# 12 bytes below used to deserialize, then re-serialize to other bytes, so the
+# txid shown was not the hash of the transaction given.
+_PADDED_COUNT = b"\x01\x00\x00\x00\xfd\x00\x00\x00\x00\x00\x00\xfd"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b"\xfd\x00\x00", b"\xfd\xfc\x00", b"\xfe\xff\xff\x00\x00", b"\xff\xff\xff\xff\xff\x00\x00\x00\x00"],
+)
+def test_a_longer_compact_size_spelling_is_refused(raw: bytes) -> None:
+    with pytest.raises(ValidationError, match="non-canonical"):
+        btc_tx.read_varint(raw, 0)
+
+
+@pytest.mark.parametrize(
+    ("raw", "value"),
+    [
+        (b"\xfc", 0xFC),
+        (b"\xfd\xfd\x00", 0xFD),
+        (b"\xfe\x00\x00\x01\x00", 0x10000),
+        (b"\xff\x00\x00\x00\x00\x01\x00\x00\x00", 2**32),
+    ],
+)
+def test_the_shortest_compact_size_spelling_is_read(raw: bytes, value: int) -> None:
+    assert btc_tx.read_varint(raw, 0) == (value, len(raw))
+
+
+def test_a_transaction_with_a_padded_count_is_refused() -> None:
+    with pytest.raises(ValidationError, match="non-canonical"):
+        btc_tx.BitcoinTransaction.deserialize(_PADDED_COUNT)
