@@ -17,9 +17,10 @@ from chainlab.errors import ConfigError
 EVM = "evm"
 BITCOIN = "bitcoin"
 SOLANA = "solana"
+COSMOS = "cosmos"
 
 #: Every kind of node software this project can talk to.
-KINDS = (EVM, BITCOIN, SOLANA)
+KINDS = (EVM, BITCOIN, SOLANA, COSMOS)
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,9 @@ class ChainSpec:
     #: bech32 human-readable part ("bc", "ltc", "bcrt"), empty when the chain
     #: has no segwit addresses at all, which is the case for Dogecoin.
     bech32_hrp: str = ""
+    #: The chain's own denom for a Cosmos chain, e.g. "uatom"; balances in other
+    #: denoms are reported separately rather than added together.
+    denom: str = ""
 
     @property
     def is_evm(self) -> bool:
@@ -101,6 +105,7 @@ class ChainSpec:
             notes=str(entry.get("notes", "")),
             address_versions=address_versions,
             bech32_hrp=str(entry.get("bech32_hrp", "")),
+            denom=str(entry.get("denom", "")),
         )
 
     @property
@@ -182,6 +187,21 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
             "no bech32 addresses and no P2WPKH spends here"
         ),
         address_versions={"p2pkh": 0x1E, "p2sh": 0x16},
+    ),
+    "cosmos": ChainSpec(
+        key="cosmos",
+        kind=COSMOS,
+        name="Cosmos Hub",
+        symbol="ATOM",
+        network="mainnet",
+        default_endpoint="http://127.0.0.1:1317",
+        decimals=6,
+        finality_depth=1,
+        notes=(
+            "any Cosmos SDK chain's REST gateway; no gaiad ran on this machine, so the "
+            "adapter is tested against the documented REST shapes, not a live node"
+        ),
+        denom="uatom",
     ),
     "solana": ChainSpec(
         key="solana",

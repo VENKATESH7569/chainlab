@@ -134,7 +134,9 @@ the split.
 | Bitcoin signing and broadcast | built and signed a P2WPKH spend with chainlab's own code, the node accepted it, txid matched |
 | Solana message + signature bytes | byte-identical to `solders` (not a dependency) for the same inputs |
 | Solana adapter parsing and normalisation | against **recorded JSON-RPC shapes**; no validator ran here (1 GB of RAM), so these fixtures are written, not captured, and the file says so |
-| Indexer, analysis queries, API routes, CLI | 299 offline tests with sockets blocked |
+| Indexer, analysis queries, API routes, CLI | 312 offline tests with sockets blocked |
+| Cosmos adapter | REST gateway paths for height, block, balances, transaction and module queries, tested against the documented shapes; no gaiad ran here, and signing/broadcasting is refused with a reason () |
+| Cardano | **not implemented.** A cardano-node speaks Ouroboros over a local socket, not HTTP, and the convenient alternatives are hosted services this project refuses. The kind is rejected at load time rather than stubbed |
 | Bitcoin-family chains by parameters | Litecoin and Dogecoin addresses built and decoded with their own version bytes and bech32 prefix, and a Bitcoin address refused on them (`tests/test_bitcoin_family.py`). No litecoind or dogecoind ran here, and `docs/bitcoin-family.md` says so |
 | Adding an EVM chain needs no code | a chain declared only in `chain_specs` gets an adapter, appears in the API and CLI, and its name appears nowhere in `src/` (asserted by `tests/test_chain_config.py`); the Polygon/Arbitrum/Base/Optimism entries ship in `examples/chains.evm.json` |
 | ERC-20, ERC-721, ERC-1155 in the index | three real contracts deployed to anvil, transfers decoded from their logs, registry filled by asking each contract with ERC-165 (`scripts/devnet_lifecycle.py`) |
@@ -290,7 +292,7 @@ python scripts/verify_contracts.py   # deployed code against the artifacts
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest          # 299 tests, sockets blocked in every one
+python -m pytest          # 312 tests, sockets blocked in every one
 chainlab selftest         # 16 published vectors, no node needed
 ruff check src tests scripts
 mypy

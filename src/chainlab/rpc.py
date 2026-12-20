@@ -266,3 +266,50 @@ def batch_in_chunks(items: Iterable[Any], size: int) -> Iterable[list[Any]]:
             chunk = []
     if chunk:
         yield chunk
+
+
+class HttpJsonClient:
+    """Plain JSON over HTTP GET, for nodes whose API is REST rather than JSON-RPC.
+
+    It lives here so that every outbound request in this project goes through
+    one place, where the endpoint policy is applied: a Cosmos REST gateway is a
+    node like any other, and pointing it at a hosted provider is refused exactly
+    as a JSON-RPC endpoint would be.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        username: str | None = None,
+        password: str | None = None,
+        allow_nonlocal: bool = False,
+        timeout: float = 20.0,
+    ) -> None:
+        self.endpoint = check_endpoint(base_url, allow_nonlocal=allow_nonlocal)
+        self.base_url = base_url.rstrip("/")
+        self.username = username
+        self.password = password
+        self.timeout = timeout
+
+    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        url = self.base_url + path
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        request = urllib.request.Request(url, headers={"Accept": "application/json"})
+        if self.username:
+            credentials = base64.b64encode(
+                f"{self.username}:{self.password or ''}".encode()
+            ).decode()
+            request.add_header("Authorization", "Basic " + credentials)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", "replace")[:300]
+            raise RpcError("GET " + path, error.code, detail or error.reason) from None
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+            raise RpcError("GET " + path, None, str(error)) from None
+
+    def close(self) -> None:  # pragma: no cover - urllib holds no pool
+        return None

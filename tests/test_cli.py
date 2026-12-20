@@ -42,6 +42,7 @@ def test_chains_lists_every_builtin(capsys: pytest.CaptureFixture[str]) -> None:
         "litecoin",
         "dogecoin",
         "solana",
+        "cosmos",
     }
 
 

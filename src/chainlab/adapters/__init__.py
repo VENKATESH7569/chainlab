@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from chainlab.adapters.base import BlockBundle, ChainAdapter, NormalizedLog, NormalizedTransaction
 from chainlab.adapters.bitcoin import BitcoinAdapter
+from chainlab.adapters.cosmos import CosmosAdapter
 from chainlab.adapters.evm import EvmAdapter
 from chainlab.adapters.solana import SolanaAdapter
-from chainlab.chains import BITCOIN, CHAIN_SPECS, EVM, SOLANA, ChainSpec, resolve_spec
+from chainlab.chains import BITCOIN, CHAIN_SPECS, COSMOS, EVM, SOLANA, ChainSpec, resolve_spec
 from chainlab.config import ChainConfig, Config
 from chainlab.errors import ConfigError
 
@@ -14,6 +15,7 @@ __all__ = [
     "BitcoinAdapter",
     "BlockBundle",
     "ChainAdapter",
+    "CosmosAdapter",
     "EvmAdapter",
     "NormalizedLog",
     "NormalizedTransaction",
@@ -33,6 +35,8 @@ def create_adapter(
         return BitcoinAdapter.from_config(spec, config)
     if spec.kind == SOLANA:
         return SolanaAdapter.from_config(spec, config)
+    if spec.kind == COSMOS:
+        return CosmosAdapter.from_config(spec, config)
     raise ConfigError(f"no adapter for chain kind {spec.kind!r}")
 
 

@@ -137,7 +137,7 @@ def test_a_config_entry_can_override_a_builtin(tmp_path: pathlib.Path) -> None:
         {"kind": "evm"},  # nothing else
         {
             "key": "x",
-            "kind": "cosmos",
+            "kind": "cardano",
             "name": "X",
             "symbol": "X",
             "network": "test",
