@@ -3,24 +3,24 @@
     "initial": {
       "chain": "ethereum",
       "from_height": 0,
-      "to_height": 0,
-      "blocks": 1,
-      "transactions": 0,
+      "to_height": 3,
+      "blocks": 4,
+      "transactions": 3,
       "outputs": 0,
-      "logs": 0,
+      "logs": 1,
       "token_transfers": 0,
       "reorgs": 0,
       "finalized_height": 0,
-      "elapsed_seconds": 0.001
+      "elapsed_seconds": 0.007
     },
     "fork_a": {
-      "height": 2,
-      "hash": "0xfb838eff05c94b4e406f5d7bb5ec6e6d9e57a8cc4194d38d4b3abe363cfde176",
-      "txid": "0x0b4a9a8353c6050275067eef16edc304399bab3daa3c7624d95b57065689d31e",
+      "height": 5,
+      "hash": "0x522d741304a351402b6dc60d804ca62a5291b710b9085880282524289bacf979",
+      "txid": "0x2453712122cb8de9d4a9a73049f3e85cadd77730a5737b3f193e902d8d527288",
       "indexed": {
         "chain": "ethereum",
-        "from_height": 1,
-        "to_height": 2,
+        "from_height": 4,
+        "to_height": 5,
         "blocks": 2,
         "transactions": 1,
         "outputs": 0,
@@ -28,18 +28,18 @@
         "token_transfers": 0,
         "reorgs": 0,
         "finalized_height": 0,
-        "elapsed_seconds": 0.003
+        "elapsed_seconds": 0.002
       },
       "tx_present": 1
     },
     "fork_b": {
-      "height": 2,
-      "hash": "0x329e211a2154edbaab795d2d63f56ad506c37b033e5a4badbfb2723a15a56008",
-      "txid": "0x23a3aeeac1c97255dbc6f0c1eec8cbf526d2578fe0110bead5eadf1fc117de12",
+      "height": 5,
+      "hash": "0xcece6cfa518b3667c80b79bac519ea4ee9b366b9db1406cc9c6ea93b739d46bd",
+      "txid": "0x0e1c6e64a4da9f2b928decbbbb3d0f7375850d9497f62eb7d9a0beaf5ca5c3e0",
       "indexed": {
         "chain": "ethereum",
-        "from_height": 1,
-        "to_height": 2,
+        "from_height": 4,
+        "to_height": 5,
         "blocks": 2,
         "transactions": 1,
         "outputs": 0,
@@ -56,11 +56,11 @@
         {
           "id": 1,
           "chain": "ethereum",
-          "height": 1,
-          "old_hash": "0x86e700267dfe338b8496053d6cb526306e7de0995850e499cfd68cf3fe137806",
-          "new_hash": "0x61c24b11f5cd29b16cdedc4f677db0263dc7971fbe16c6a390d831721708c8e8",
+          "height": 4,
+          "old_hash": "0x9ba9fb41631ef0e5874df2a5ba21e475bc4c2702fb4866e696a1f27d0bd66876",
+          "new_hash": "0xbb4a74c6c7d3e48d23515e28119fff597f9a311be803c5de830880b58307f81e",
           "depth": 2,
-          "detected_at": "2026-12-20T05:57:20Z"
+          "detected_at": "2026-12-20T06:08:52Z"
         }
       ]
     }
@@ -69,49 +69,49 @@
     "initial": {
       "chain": "bitcoin",
       "from_height": 0,
-      "to_height": 101,
-      "blocks": 102,
-      "transactions": 102,
-      "outputs": 101,
+      "to_height": 103,
+      "blocks": 104,
+      "transactions": 106,
+      "outputs": 107,
       "logs": 0,
       "token_transfers": 0,
       "reorgs": 0,
-      "finalized_height": 96,
-      "elapsed_seconds": 0.089
+      "finalized_height": 98,
+      "elapsed_seconds": 0.077
     },
     "old_tip": {
-      "height": 101,
-      "hash": "4562cde713344cd9c4ff395947d87a220d500f8ed687981a81d511e9cc9a9c74",
-      "coinbase": "425781124f805ebfbd36ff4de0c4b9f0012ec2b9209c53a217995097a2fea54e"
+      "height": 103,
+      "hash": "3e80ee6d710949da1aa12af198e689f6cf56e83a0193cb00fc3d734750465b2c",
+      "coinbase": "6d9c8964a194b36f376c0276d25e664c3746a41e36216e3e554f4a8f302db2c4"
     },
     "new_tip": {
-      "height": 101,
-      "hash": "0e5d3357b493a73a3be18695918f16caca56b6bf0aa54ade1825b0d55df7577c",
+      "height": 103,
+      "hash": "3e583fd947420bbf18eb9dd56c38fba3d089839301152c382b085dd5f1f00240",
       "indexed": {
         "chain": "bitcoin",
-        "from_height": 101,
-        "to_height": 101,
+        "from_height": 103,
+        "to_height": 103,
         "blocks": 1,
-        "transactions": 1,
-        "outputs": 1,
+        "transactions": 2,
+        "outputs": 3,
         "logs": 0,
         "token_transfers": 0,
         "reorgs": 1,
-        "finalized_height": 96,
+        "finalized_height": 98,
         "elapsed_seconds": 0.001
       },
       "hash_changed": true,
       "old_coinbase_present": 0,
-      "new_coinbase": "b690dcf69924a68a41d316f9a2ccea785bf986dd22351b2fd98b74a2aee86e62",
+      "new_coinbase": "750a953bbede20edcf115394c0a138cc03c38fbc3de3f7e7cd0992ae981844e7",
       "reorgs": [
         {
           "id": 1,
           "chain": "bitcoin",
-          "height": 101,
-          "old_hash": "4562cde713344cd9c4ff395947d87a220d500f8ed687981a81d511e9cc9a9c74",
-          "new_hash": "0e5d3357b493a73a3be18695918f16caca56b6bf0aa54ade1825b0d55df7577c",
+          "height": 103,
+          "old_hash": "3e80ee6d710949da1aa12af198e689f6cf56e83a0193cb00fc3d734750465b2c",
+          "new_hash": "3e583fd947420bbf18eb9dd56c38fba3d089839301152c382b085dd5f1f00240",
           "depth": 1,
-          "detected_at": "2026-12-20T05:57:20Z"
+          "detected_at": "2026-12-20T06:08:52Z"
         }
       ]
     }

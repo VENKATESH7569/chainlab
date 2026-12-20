@@ -36,6 +36,35 @@ If you fork this and the devnet job fails on the runner, the artifact it uploads
 (`live-run-output`) has the JSON from each step, so the failure is readable
 without guessing.
 
+## The first run of the devnet job failed, and why
+
+The job's first two runs failed at the reorg step, with the EVM and Bitcoin
+halves both erroring. Neither was a defect in chainlab; both were the script
+depending on state that a fresh runner does not have, which is exactly what a CI
+run is for.
+
+- **Bitcoin**: the script asked the node for a fresh address with
+  `getnewaddress` after creating a wallet. On a node where a previous check had
+  already loaded a wallet, that call fails with "Wallet file not specified",
+  because the node cannot tell which wallet you mean. The fix is to need no
+  wallet at all: `generatetoaddress` accepts any address, so the miner address
+  is now derived from chainlab's own keys.
+- **EVM**: the replacement transaction after `evm_revert` was signed with a
+  second account while reusing the first account's nonce. On a devnet where the
+  first account had already sent transactions (as it has after the EVM check),
+  that nonce was too high for the second account, so the transaction sat in the
+  queue instead of mining, the chain came back one block shorter than expected,
+  and a later query hit an IndexError. The fix is to sign the replacement with
+  the same account and a nonce read after the revert, and to assert the height
+  instead of assuming it, so a short chain fails with a sentence rather than an
+  index error.
+
+Both are now asserted explicitly: the reorg script checks the rebuilt height and
+the presence of the block it is about to compare, and its failure record names
+the chain, the exception and the last three frames. The sequence was then run
+from a clean devnet in the same order as CI (EVM check, Bitcoin check, reorgs,
+lifecycle, verification) and all five passed.
+
 ## Running the same thing locally
 
 ```bash

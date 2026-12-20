@@ -20,12 +20,12 @@ Both are real node behaviour, not a fake adapter. Run with both nodes up:
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import pathlib
 import sys
 import tempfile
+import traceback
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -85,20 +85,40 @@ def evm_reorg() -> dict:
 
     # Rewind the devnet to the snapshot and build a different block at the same
     # height: the node's chain now disagrees with what the index stored.
+    #
+    # The replacement transaction is signed by the same account as the first
+    # one, with a nonce read after the revert. Signing it with a second account
+    # while reusing the first account's nonce produced a queued transaction that
+    # never mined: the chain came back shorter than the index, and the height
+    # assertion below is what catches that instead of an IndexError three lines
+    # later.
     adapter.client.call("evm_revert", snapshot)
+    nonce_b = adapter.get_nonce(SENDER)
     tx_b = DynamicFeeTransaction(
         chain_id=adapter.chain_id(),
-        nonce=nonce,
+        nonce=nonce_b,
         max_priority_fee_per_gas=2 * 10**9,
         max_fee_per_gas=4 * 10**9,
         gas=21000,
         to=address_to_bytes("0x" + "33" * 20),
         value=2,
-    ).sign(ANVIL_KEY_2)
+    ).sign(ANVIL_KEY)
     txid_b = adapter.broadcast_transaction(tx_b)
     adapter.client.call("anvil_mine", 1)
     after_b = indexer.index_range()
-    hash_b = db.query("SELECT hash FROM blocks WHERE height = ?", (height,))[0]["hash"]
+    rebuilt_height = adapter.get_block_height()
+    if rebuilt_height != height:
+        raise AssertionError(
+            f"ethereum: the replacement chain is at height {rebuilt_height}, expected {height}; "
+            f"tx {txid_b} may not have mined (nonce {nonce_b})"
+        )
+    row = db.query("SELECT hash FROM blocks WHERE height = ?", (height,))
+    if not row:
+        raise AssertionError(
+            f"ethereum: the index has no block at height {height} after indexing to "
+            f"{after_b.to_height}; the node is at {rebuilt_height}"
+        )
+    hash_b = row[0]["hash"]
     report["fork_b"] = {
         "height": height,
         "hash": hash_b,
@@ -127,9 +147,12 @@ def bitcoin_reorg() -> dict:
             password=os.environ.get("CHAINLAB_BITCOIN_PASSWORD", "dev"),
         ),
     )
-    with contextlib.suppress(Exception):  # the wallet may already exist
-        adapter.client.call("createwallet", "chainlab-reorg")
-    miner = adapter.client.call("getnewaddress", "miner")
+    # No wallet: `generatetoaddress` takes any address, so the miner address is
+    # derived from chainlab's own keys. Asking a node with no wallet (or with
+    # several loaded, which is what a previous check leaves behind) for
+    # getnewaddress fails with "Wallet file not specified", which is a property
+    # of the node's wallet state, not of the reorg being tested.
+    miner = devkeys.generate("bitcoin", network="regtest").address
     if adapter.get_block_height() < 101:
         adapter.client.call("generatetoaddress", 101, miner)
 
@@ -148,7 +171,7 @@ def bitcoin_reorg() -> dict:
 
     # Abandon the tip and mine a different block on the same parent.
     adapter.client.call("invalidateblock", old_tip)
-    other_miner = devkeys.generate("bitcoin").address
+    other_miner = devkeys.generate("bitcoin", network="regtest").address
     adapter.client.call("generatetoaddress", 1, other_miner)
     new_tip = adapter.get_block_hash(tip_height)
     after = indexer.index_range()
@@ -181,14 +204,22 @@ def main() -> int:
         fork = out["evm"]["fork_b"]
         ok = ok and fork["hash_changed"] and fork["old_tx_present"] == 0 and fork["new_tx_present"] == 1
     except Exception as exc:  # noqa: BLE001 - report, do not hide
-        out["evm"] = {"error": f"{type(exc).__name__}: {exc}"}
+        out["evm"] = {
+            "chain": "ethereum",
+            "error": f"{type(exc).__name__}: {exc}",
+            "where": traceback.format_exc(limit=4).strip().splitlines()[-3:],
+        }
         ok = False
     try:
         out["bitcoin"] = bitcoin_reorg()
         tip = out["bitcoin"]["new_tip"]
         ok = ok and tip["hash_changed"] and tip["old_coinbase_present"] == 0
     except Exception as exc:  # noqa: BLE001
-        out["bitcoin"] = {"error": f"{type(exc).__name__}: {exc}"}
+        out["bitcoin"] = {
+            "chain": "bitcoin",
+            "error": f"{type(exc).__name__}: {exc}",
+            "where": traceback.format_exc(limit=4).strip().splitlines()[-3:],
+        }
         ok = False
     out["both_corrected"] = ok
     print(json.dumps(out, indent=2, default=str))

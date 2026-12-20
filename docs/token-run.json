@@ -2,20 +2,20 @@
   "chain": "anvil devnet",
   "endpoint": "http://127.0.0.1:8545",
   "contracts": {
-    "ChainlabToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-    "ChainlabNFT": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-    "ChainlabMultiToken": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-    "FixedPriceSale": "0x8464135c8F25Da09e49BC8782676a84730C318bC",
-    "SimpleMarketplace": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
+    "ChainlabToken": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+    "ChainlabNFT": "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
+    "ChainlabMultiToken": "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707",
+    "FixedPriceSale": "0x71C95911E9a5D330f4D621842EC243EE1343292e",
+    "SimpleMarketplace": "0x0165878A594ca255338adfa4d48449f69242Eb8F"
   },
   "index": {
     "chain": "ethereum",
     "from_height": 0,
-    "to_height": 26,
-    "blocks": 27,
-    "transactions": 26,
+    "to_height": 31,
+    "blocks": 32,
+    "transactions": 30,
     "outputs": 0,
-    "logs": 24,
+    "logs": 25,
     "token_transfers": 18,
     "reorgs": 0,
     "finalized_height": 0,
@@ -31,27 +31,27 @@
     {
       "step": "deploy ChainlabToken",
       "ok": true,
-      "detail": "0x8753485d09c403f4b46065cafcee49c185281c579ceedbbde9c23321b675620e"
+      "detail": "0x6fde5127368fcb588c2aa4485abda3324a9b783e61996dfd575a206f53c9d005"
     },
     {
       "step": "deploy ChainlabNFT",
       "ok": true,
-      "detail": "0x9900942502f7a57cc9d573916d2220527fb92e90f4e1cd7c2e1dd3c49e18508c"
+      "detail": "0xf3324ff65bc30e4dc9a3e18ee1413b6f189a08ec3e00a40d9a75f6c21c8534f5"
     },
     {
       "step": "deploy ChainlabMultiToken",
       "ok": true,
-      "detail": "0x9509965a91d0550c24389b68da80fb62b251b8361f64fbc76f86ba25ccd743a4"
+      "detail": "0x76a90d387bd5683860465856561c22c90e85d2b5992a52b83c5a83baf7199ecc"
     },
     {
       "step": "deployments",
       "ok": true,
       "detail": {
-        "ChainlabToken": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-        "ChainlabNFT": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-        "ChainlabMultiToken": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-        "FixedPriceSale": "0x8464135c8F25Da09e49BC8782676a84730C318bC",
-        "SimpleMarketplace": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
+        "ChainlabToken": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+        "ChainlabNFT": "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
+        "ChainlabMultiToken": "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707",
+        "FixedPriceSale": "0x71C95911E9a5D330f4D621842EC243EE1343292e",
+        "SimpleMarketplace": "0x0165878A594ca255338adfa4d48449f69242Eb8F"
       }
     },
     {
@@ -314,52 +314,52 @@
       "step": "a reverted buy is mined with status 0",
       "ok": true,
       "detail": {
-        "txid": "0xe0ba2bbf8d85fdc2167793c4edd66eb94ea88efac2b78ba899ce3ee006e763a8"
+        "txid": "0x111516f063b914037d6d39034d1afa0744d7931312711a836ddb0b252815d171"
       }
     },
     {
       "step": "index: the ERC-20 is registered with its symbol and decimals",
       "ok": true,
       "detail": {
-        "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+        "address": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
         "standard": "erc20",
         "symbol": "CLB",
         "name": "Chainlab Token",
         "decimals": 18,
         "total_supply": "1000000000000000000000",
         "source": "node (eth_call)",
-        "first_height": 6,
-        "last_height": 6
+        "first_height": 11,
+        "last_height": 11
       }
     },
     {
       "step": "index: the collection is registered as ERC-721",
       "ok": true,
       "detail": {
-        "address": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+        "address": "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
         "standard": "erc721",
         "symbol": "CLB-NFT",
         "name": "Chainlab Collection",
         "decimals": null,
         "total_supply": null,
         "source": "node (eth_call)",
-        "first_height": 10,
-        "last_height": 10
+        "first_height": 15,
+        "last_height": 15
       }
     },
     {
       "step": "index: the multi-token is registered as ERC-1155",
       "ok": true,
       "detail": {
-        "address": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+        "address": "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707",
         "standard": "erc1155",
         "symbol": null,
         "name": null,
         "decimals": null,
         "total_supply": null,
         "source": "node (eth_call)",
-        "first_height": 13,
-        "last_height": 13
+        "first_height": 18,
+        "last_height": 18
       }
     },
     {
