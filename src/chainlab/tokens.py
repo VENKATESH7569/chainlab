@@ -103,8 +103,18 @@ def _address(topic: str | None) -> str | None:
     return "0x" + word[-40:].lower()
 
 
-def _uint_array(raw: bytes, offset: int) -> list[int]:
+def _uint_array(raw: bytes, offset: int) -> list[int] | None:
+    """Read an ABI ``uint256[]`` at *offset*, or None if it runs past the data.
+
+    The length word comes from whoever emitted the log. Trusting it would let a
+    contract make the indexer invent rows (the padding reads as zeros) or loop
+    for ever on a length of 2**255, so the whole array must be in the data.
+    """
+    if offset % 32 or offset + 32 > len(raw):
+        return None
     length = _word(raw, offset // 32)
+    if offset + 32 * (1 + length) > len(raw):
+        return None
     return [_word(raw, offset // 32 + 1 + index) for index in range(length)]
 
 
@@ -124,7 +134,10 @@ def classify_log(
     if not topics:
         return []
     signature = topics[0].lower()
-    raw = bytes.fromhex(data[2:]) if data and data.startswith("0x") else b""
+    try:
+        raw = bytes.fromhex(data[2:]) if data and data.startswith("0x") else b""
+    except ValueError:
+        return []
     token = address.lower()
 
     if signature == TRANSFER:
@@ -179,7 +192,7 @@ def classify_log(
             values = _uint_array(raw, values_offset)
         except (ValueError, IndexError):
             return []
-        if len(ids) != len(values):
+        if ids is None or values is None or len(ids) != len(values):
             return []
         return [
             TokenTransfer(
@@ -230,7 +243,10 @@ class SplTransfer:
             to_address=self.destination,
             amount=self.amount,
             txid=txid,
-            log_index=log_index + self.instruction_index,
+            # The caller numbers every movement in the transaction, outer and
+            # inner, in order. Adding the instruction's own position on top made
+            # two different movements share an index and overwrite each other.
+            log_index=log_index,
         )
 
 

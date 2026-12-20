@@ -31,6 +31,7 @@ from chainlab.errors import (
 )
 from chainlab.indexer import Database, Indexer
 from chainlab.indexer import analysis as analytics
+from chainlab.models import parse_block_id
 from chainlab.units import format_units
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -86,7 +87,7 @@ class ApiApp:
         self, method: str, path: str, query: Mapping[str, Sequence[str]] | None = None
     ) -> tuple[int, Any]:
         query = query or {}
-        parts = [part for part in path.split("/") if part]
+        parts = [urllib.parse.unquote(part) for part in path.split("/") if part]
         try:
             if method == "GET" and not parts:
                 return 200, ("html", (WEB_ROOT / "index.html").read_text(encoding="utf-8"))
@@ -162,7 +163,7 @@ class ApiApp:
                 }
             if action == "history":
                 address = self._param(query, "address")
-                limit = int(self._param(query, "limit", default="25"))
+                limit = self._int(query, "limit", default=25, minimum=1, maximum=1000)
                 entries = adapter.get_history(address, limit=limit)
                 return 200, {
                     "chain": chain,
@@ -176,8 +177,8 @@ class ApiApp:
             if action == "logs":
                 logs = adapter.get_logs(
                     address=self._optional(query, "address"),
-                    from_height=int(self._param(query, "from", default="0")),
-                    to_height=self._param(query, "to", default="latest"),
+                    from_height=self._int(query, "from", default=0, minimum=0),
+                    to_height=self._height_or_latest(query, "to"),
                 )
                 return 200, {"chain": chain, "logs": [log.__dict__ for log in logs]}
             raise ApiError(404, f"unknown chain route {action!r}", "not_found")
@@ -214,7 +215,7 @@ class ApiApp:
                             token=self._optional(query, "token"),
                             address=self._optional(query, "address"),
                             token_id=self._optional(query, "token_id"),
-                            limit=int(self._param(query, "limit", default="50")),
+                            limit=self._int(query, "limit", default=50, minimum=1, maximum=1000),
                         ),
                     }
                 if topic == "token-balances":
@@ -253,8 +254,8 @@ class ApiApp:
                 if method == "GET":
                     return 200, analytics.index_overview(db, chain)
                 if method == "POST":
-                    limit_raw = self._optional(query, "limit")
-                    report = Indexer(db, adapter).index_range(limit=int(limit_raw) if limit_raw else None)
+                    limit = self._int(query, "limit", default=None, minimum=1)
+                    report = Indexer(db, adapter).index_range(limit=limit)
                     return 200, report.as_dict()
                 raise ApiError(405, "use GET or POST", "method_not_allowed")
             finally:
@@ -276,9 +277,65 @@ class ApiApp:
         values = query.get(name)
         return values[0] if values else None
 
+    @classmethod
+    def _int(
+        cls,
+        query: Mapping[str, Sequence[str]],
+        name: str,
+        *,
+        default: int | None,
+        minimum: int = 0,
+        maximum: int | None = None,
+    ) -> Any:
+        raw = cls._optional(query, name)
+        if raw is None or raw == "":
+            return default
+        if not (raw.isascii() and raw.isdigit()):
+            raise ApiError(400, f"{name} must be a whole number, not {raw!r}", "invalid")
+        value = int(raw)
+        if value < minimum or (maximum is not None and value > maximum):
+            upper = f" and at most {maximum}" if maximum is not None else ""
+            raise ApiError(400, f"{name} must be at least {minimum}{upper}", "invalid")
+        return value
+
+    @classmethod
+    def _height_or_latest(cls, query: Mapping[str, Sequence[str]], name: str) -> int | str:
+        raw = cls._optional(query, name)
+        if raw in (None, "", "latest"):
+            return "latest"
+        return int(cls._int(query, name, default=0))
+
     @staticmethod
     def _block_id(value: str) -> int | str:
-        return int(value) if value.isdigit() else value
+        try:
+            return parse_block_id(value)
+        except ValidationError as exc:
+            raise ApiError(400, str(exc), "invalid") from None
+
+
+MAX_BODY = 64 * 1024
+
+# The dashboard is three local files with no CDN, so it can say so: nothing
+# from elsewhere loads, nothing frames it, and nothing sniffs a JSON answer
+# into a script.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    ),
+}
+
+
+def _bound_host(server: Any) -> str:
+    address = getattr(server, "server_address", ("",))
+    return str(address[0] if isinstance(address, tuple) else address).lower()
+
+
+def _error(kind: str, message: str) -> dict[str, Any]:
+    return {"error": {"type": kind, "message": message}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -293,35 +350,84 @@ class Handler(BaseHTTPRequestHandler):
         self._respond("GET")
 
     def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length") or 0)
-        if length:
-            self.rfile.read(length)
+        raw_length = self.headers.get("Content-Length") or "0"
+        if not (raw_length.isascii() and raw_length.isdigit()) or int(raw_length) > MAX_BODY:
+            self._send_json(413, _error("too_large", f"request bodies are at most {MAX_BODY} bytes"))
+            return
+        if int(raw_length):
+            self.rfile.read(int(raw_length))
         self._respond("POST")
 
+    def _host_allowed(self) -> bool:
+        """Answer only requests addressed to this server by a loopback name.
+
+        A web page you visit can point a domain of its own at 127.0.0.1 (DNS
+        rebinding) and then read this API as if it were same-origin. The
+        browser still sends that domain in the Host header, so a Host that is
+        not a loopback name, or the address the server was started on, is
+        refused.
+        """
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return False
+        if host.startswith("["):
+            name = host[1 : host.find("]")] if "]" in host else host
+        else:
+            name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        bound = _bound_host(self.server)
+        return name in {"127.0.0.1", "localhost", "::1", bound}
+
+    def _cross_site_post(self, method: str) -> bool:
+        """A POST from another site's page (the browser says so in Origin) is refused."""
+        if method != "POST":
+            return False
+        origin = self.headers.get("Origin")
+        if not origin:
+            return False
+        name = urllib.parse.urlsplit(origin).hostname or ""
+        bound = _bound_host(self.server)
+        return name.lower() not in {"127.0.0.1", "localhost", "::1", bound}
+
     def _respond(self, method: str) -> None:
+        if not self._host_allowed():
+            self._send_json(421, _error("host", "this server answers loopback names only"))
+            return
+        if self._cross_site_post(method):
+            self._send_json(403, _error("origin", "cross-site requests are refused"))
+            return
         parsed = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(parsed.query)
-        status, payload = self.app.handle(method, parsed.path, query)
+        try:
+            status, payload = self.app.handle(method, parsed.path, query)
+        except Exception as exc:  # noqa: BLE001 - a bug must still get an answer, not a dropped socket
+            status, payload = 500, _error("internal", f"{type(exc).__name__}: {exc}")
         if isinstance(payload, tuple) and payload and payload[0] == "file":
             self._send_file(payload[1])
             return
         if isinstance(payload, tuple) and payload and payload[0] == "html":
             self._send_bytes(status, payload[1].encode("utf-8"), "text/html; charset=utf-8")
             return
-        self._send_bytes(status, json.dumps(payload, indent=2).encode("utf-8"), "application/json")
+        self._send_json(status, payload)
+
+    def _send_json(self, status: int, payload: Any) -> None:
+        body = json.dumps(payload, indent=2, default=str).encode("utf-8")
+        self._send_bytes(status, body, "application/json")
 
     def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for header, value in SECURITY_HEADERS.items():
+            self.send_header(header, value)
         self.end_headers()
         self.wfile.write(body)
 
     def _send_file(self, name: str) -> None:
+        root = WEB_ROOT.resolve()
         target = (WEB_ROOT / name).resolve()
-        if not str(target).startswith(str(WEB_ROOT.resolve())) or not target.is_file():
-            self.send_error(404)
+        if not target.is_relative_to(root) or not target.is_file():
+            self._send_json(404, _error("not_found", f"no static file {name!r}"))
             return
         content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         self._send_bytes(200, target.read_bytes(), content_type)
@@ -337,8 +443,14 @@ def make_server(app: ApiApp, host: str = "127.0.0.1", port: int = 8080) -> ApiSe
     return ApiServer((host, port), handler)
 
 
-def serve(app: ApiApp | None = None, host: str = "127.0.0.1", port: int = 8080) -> None:
-    app = app or ApiApp()
+def serve(
+    app: ApiApp | None = None,
+    host: str = "127.0.0.1",
+    port: int = 8080,
+    *,
+    config_path: str | None = None,
+) -> None:
+    app = app or ApiApp(load_config(config_path, must_exist=True))
     server = make_server(app, host, port)
     print(f"chainlab dashboard on http://{host}:{port}  (Ctrl-C to stop)")
     try:

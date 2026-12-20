@@ -123,10 +123,11 @@ def test_top_addresses(db: Database, adapter: FakeAdapter) -> None:
     Indexer(db, adapter).index_range()
     top = analytics.top_addresses(db, "ethereum")
     assert len(top) == 2
-    # ordered by total activity: the receiving address has four events, the
-    # sending address three
-    assert top[0]["received_count"] == 4
-    assert top[1]["sent_count"] == 3
+    # Three transactions, each from 0x11.. to 0x22..; one of them also lists
+    # 0x22.. as an output. That is still one transaction received, not two.
+    by_address = {row["address"]: row for row in top}
+    assert by_address["0x" + "22" * 20]["received_count"] == 3
+    assert by_address["0x" + "11" * 20]["sent_count"] == 3
 
 
 def test_balance_snapshot_is_stored(db: Database, adapter: FakeAdapter) -> None:

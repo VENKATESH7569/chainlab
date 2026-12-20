@@ -114,7 +114,8 @@ CREATE INDEX IF NOT EXISTS idx_token_transfers_nft ON token_transfers (chain, to
 
 -- Transfers with the token's own metadata alongside, for anything that shows
 -- a human a number: the index stores integers, the registry supplies decimals.
-CREATE VIEW IF NOT EXISTS v_token_transfers AS
+DROP VIEW IF EXISTS v_token_transfers;
+CREATE VIEW v_token_transfers AS
 SELECT t.chain, t.txid, t.log_index, t.sub_index, t.token, t.standard, t.token_id,
        t.from_address, t.to_address, t.amount, t.height, t.block_time,
        k.symbol, k.decimals, k.name
@@ -124,7 +125,8 @@ LEFT JOIN tokens k ON k.chain = t.chain AND k.address = t.token;
 -- Who owns an NFT now: the newest transfer of that token id wins. Burns send to
 -- the zero address, so the view reports them as the zero address rather than
 -- pretending the previous owner still holds it.
-CREATE VIEW IF NOT EXISTS v_nft_owners AS
+DROP VIEW IF EXISTS v_nft_owners;
+CREATE VIEW v_nft_owners AS
 SELECT t.chain, t.token, t.token_id, t.to_address AS owner, t.height, t.txid
 FROM token_transfers t
 JOIN (
@@ -177,26 +179,33 @@ CREATE TABLE IF NOT EXISTS reorg_events (
     detected_at TEXT NOT NULL
 );
 
--- Address activity: how much an address sent and received, in transaction counts.
-CREATE VIEW IF NOT EXISTS v_address_activity AS
+-- Address activity: how many transactions an address sent and received.
+-- A Bitcoin or Solana receipt shows up both as the transaction's to_address
+-- and as an output row, and one transaction can pay the same address twice,
+-- so the counts are of distinct transactions, not of rows.
+DROP VIEW IF EXISTS v_address_activity;
+CREATE VIEW v_address_activity AS
 SELECT chain, address,
-       SUM(sent) AS sent_count,
-       SUM(received) AS received_count,
+       COUNT(DISTINCT CASE WHEN role = 'sent' THEN txid END) AS sent_count,
+       COUNT(DISTINCT CASE WHEN role = 'received' THEN txid END) AS received_count,
        MIN(height) AS first_height,
        MAX(height) AS last_height
 FROM (
-    SELECT chain, from_address AS address, 1 AS sent, 0 AS received, height
+    SELECT chain, from_address AS address, txid, 'sent' AS role, height
     FROM transactions WHERE from_address IS NOT NULL
     UNION ALL
-    SELECT chain, to_address AS address, 0 AS sent, 1 AS received, height
+    SELECT chain, to_address AS address, txid, 'received' AS role, height
     FROM transactions WHERE to_address IS NOT NULL
     UNION ALL
-    SELECT chain, address, 0 AS sent, 1 AS received, NULL AS height
-    FROM transaction_outputs
+    SELECT o.chain, o.address, o.txid, 'received' AS role, t.height
+    FROM transaction_outputs o
+    LEFT JOIN transactions t ON t.chain = o.chain AND t.txid = o.txid
+    WHERE o.address IS NOT NULL
 ) GROUP BY chain, address;
 
 -- Transactions per day, straight from the local index.
-CREATE VIEW IF NOT EXISTS v_daily_transaction_counts AS
+DROP VIEW IF EXISTS v_daily_transaction_counts;
+CREATE VIEW v_daily_transaction_counts AS
 SELECT chain,
        date(block_time, 'unixepoch') AS day,
        COUNT(*) AS tx_count

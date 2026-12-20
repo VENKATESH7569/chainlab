@@ -95,19 +95,36 @@ def default_config_path() -> Path:
     return Path.cwd() / "chainlab.json"
 
 
-def load_config(path: str | Path | None = None) -> Config:
+def _flag(value: Any, name: str) -> bool:
+    """A JSON boolean. The string "false" is refused rather than read as true,
+    because this flag is what lets chainlab talk to another machine."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    raise ConfigError(f"{name} must be true or false (a JSON boolean), not {value!r}")
+
+
+def load_config(path: str | Path | None = None, *, must_exist: bool = False) -> Config:
     """Load config from a file if it exists, then apply environment overrides.
 
     A missing file is not an error: every chain falls back to its documented
-    local development endpoint.
+    local development endpoint. With ``must_exist`` (what the CLI passes for
+    ``--config``), a named file that is not there is an error.
     """
     config_path = Path(path).expanduser() if path else default_config_path()
+    if must_exist and path and not config_path.exists():
+        # The command line asks for this: a file someone named on it must be
+        # there, or a typo would quietly fall back to the default endpoints.
+        raise ConfigError(f"config file {config_path} does not exist")
     raw: dict[str, Any] = {}
     if config_path.exists():
         try:
             raw = json.loads(config_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise ConfigError(f"{config_path}: not valid JSON: {exc}") from exc
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ConfigError(f"{config_path}: cannot read it: {exc}") from exc
         if not isinstance(raw, dict):
             raise ConfigError(f"{config_path}: top level must be a JSON object")
 
@@ -115,7 +132,7 @@ def load_config(path: str | Path | None = None) -> Config:
     if not isinstance(chain_entries, dict):
         raise ConfigError(f"{config_path}: 'chains' must be an object")
 
-    global_nonlocal = _truthy(_env("ALLOW_NONLOCAL")) or bool(raw.get("allow_nonlocal", False))
+    global_nonlocal = _truthy(_env("ALLOW_NONLOCAL")) or _flag(raw.get("allow_nonlocal"), "allow_nonlocal")
     database = _env("DATABASE") or str(raw.get("database") or DEFAULT_DATABASE)
 
     declared = raw.get("chain_specs", [])
@@ -136,7 +153,8 @@ def load_config(path: str | Path | None = None) -> Config:
             username=_env(f"{env_key}_USERNAME") or entry.get("username"),
             password=_env(f"{env_key}_PASSWORD") or entry.get("password"),
             cookie_file=_env(f"{env_key}_COOKIE_FILE") or entry.get("cookie_file"),
-            allow_nonlocal=bool(entry.get("allow_nonlocal", False)) or global_nonlocal,
+            allow_nonlocal=_flag(entry.get("allow_nonlocal"), f"chains.{key}.allow_nonlocal")
+            or global_nonlocal,
         )
     return Config(chains=chains, database=database, specs=specs)
 

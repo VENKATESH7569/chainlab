@@ -5,8 +5,8 @@ Compilation is not reimplemented here. Point this module at the artifact that
 constructor, sign the deployment with a development key, broadcast it to your
 node, wait for the receipt and hand back the contract address.
 
-The ABI codec covers the types a small contract uses: uint/int of any width,
-address, bool, bytes32, bytes and string.
+The ABI codec covers the elementary types (uintN, intN, address, bool, bytesN,
+bytes, string) and arrays of them, fixed and dynamic, nested to any depth.
 """
 
 from __future__ import annotations
@@ -39,124 +39,275 @@ def _pad(word: bytes) -> bytes:
     return word.rjust(32, b"\x00")
 
 
+# -- ABI types ----------------------------------------------------------------
+#
+# The codec follows the Solidity ABI specification for the elementary types
+# (uintN, intN, address, bool, bytesN, bytes, string) and for arrays of them,
+# fixed (T[k]) and dynamic (T[]), nested to any depth. Tuples are not parsed
+# from type strings. Every offset and length read from return data is checked
+# against the data before it is used, so a node's answer can't make the
+# decoder read padding as values or loop on a huge length.
+
+_ELEMENTARY_DYNAMIC = {"string", "bytes"}
+
+
+def _split_array(type_name: str) -> tuple[str, int | None] | None:
+    """``uint256[3]`` -> (``uint256``, 3), ``uint256[]`` -> (``uint256``, None)."""
+    if not type_name.endswith("]"):
+        return None
+    opening = type_name.rfind("[")
+    if opening <= 0:
+        raise ValidationError(f"cannot read ABI type {type_name!r}")
+    size_text = type_name[opening + 1 : -1]
+    if size_text == "":
+        return type_name[:opening], None
+    if not (size_text.isascii() and size_text.isdigit()) or int(size_text) == 0:
+        raise ValidationError(f"array size in {type_name!r} must be a positive integer")
+    return type_name[:opening], int(size_text)
+
+
+def _check_elementary(type_name: str) -> None:
+    if type_name in {"address", "bool", "string", "bytes"}:
+        return
+    for prefix, low, high, step in (("uint", 8, 256, 8), ("int", 8, 256, 8), ("bytes", 1, 32, 1)):
+        if type_name.startswith(prefix):
+            digits = type_name[len(prefix) :]
+            if digits == "" and prefix != "bytes":
+                return
+            if digits.isascii() and digits.isdigit():
+                size = int(digits)
+                if low <= size <= high and size % step == 0:
+                    return
+            break
+    raise ValidationError(f"unsupported ABI type {type_name!r}")
+
+
+def _validate_type(type_name: str) -> None:
+    array = _split_array(type_name)
+    if array is None:
+        _check_elementary(type_name)
+    else:
+        _validate_type(array[0])
+
+
 def _is_dynamic(type_name: str) -> bool:
-    return type_name in {"string", "bytes"} or type_name.endswith("[]")
+    array = _split_array(type_name)
+    if array is None:
+        return type_name in _ELEMENTARY_DYNAMIC
+    inner, size = array
+    return size is None or _is_dynamic(inner)
+
+
+def _head_size(type_name: str) -> int:
+    """Bytes a value takes in the head of its enclosing tuple."""
+    if _is_dynamic(type_name):
+        return 32
+    array = _split_array(type_name)
+    if array is None:
+        return 32
+    inner, size = array
+    assert size is not None  # a static array has a size
+    return size * _head_size(inner)
+
+
+def _to_int(value: Any, type_name: str) -> int:
+    if isinstance(value, bool):
+        raise ValidationError(f"{type_name} takes a number, not {value!r}")
+    if isinstance(value, int):
+        return value
+    text = str(value).strip()
+    try:
+        if text.lower().startswith(("0x", "-0x")):
+            return int(text, 16)
+        return int(text, 10)
+    except ValueError:
+        raise ValidationError(f"{value!r} is not an integer for {type_name}") from None
+
+
+def _to_bytes(value: Any, type_name: str) -> bytes:
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    text = str(value)
+    text = text[2:] if text.lower().startswith("0x") else text
+    try:
+        return bytes.fromhex(text)
+    except ValueError:
+        raise ValidationError(f"{value!r} is not hex bytes for {type_name}") from None
+
+
+def _to_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in {"true", "1"}:
+        return True
+    if text in {"false", "0"}:
+        return False
+    raise ValidationError(f"{value!r} is not a bool (use true/false or 1/0)")
 
 
 def _encode_static(type_name: str, value: Any) -> bytes:
+    _check_elementary(type_name)
     if type_name.startswith("uint"):
         bits = int(type_name[4:] or 256)
-        number = int(value)
+        number = _to_int(value, type_name)
         if number < 0 or number >= 1 << bits:
             raise ValidationError(f"{number} does not fit in {type_name}")
         return _pad(number.to_bytes((bits + 7) // 8, "big"))
     if type_name.startswith("int"):
         bits = int(type_name[3:] or 256)
-        number = int(value)
+        number = _to_int(value, type_name)
         limit = 1 << (bits - 1)
         if not -limit <= number < limit:
             raise ValidationError(f"{number} does not fit in {type_name}")
         return (number & ((1 << 256) - 1)).to_bytes(32, "big")
     if type_name == "address":
-        raw = address_to_bytes(value)
-        return _pad(raw)
+        return _pad(address_to_bytes(value))
     if type_name == "bool":
-        return (1 if value else 0).to_bytes(32, "big")
-    if type_name.startswith("bytes") and type_name[5:].isdigit():
+        return (1 if _to_bool(value) else 0).to_bytes(32, "big")
+    if type_name.startswith("bytes") and type_name != "bytes":
         size = int(type_name[5:])
-        raw = (
-            value
-            if isinstance(value, bytes)
-            else bytes.fromhex(str(value)[2:] if str(value).startswith("0x") else str(value))
-        )
+        raw = _to_bytes(value, type_name)
         if len(raw) > size:
             raise ValidationError(f"{len(raw)} bytes do not fit in {type_name}")
         return raw.ljust(32, b"\x00")
     raise ValidationError(f"cannot encode ABI type {type_name}")
 
 
+def _encode_value(type_name: str, value: Any) -> bytes:
+    array = _split_array(type_name)
+    if array is not None:
+        inner, size = array
+        if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+            raise ValidationError(f"{type_name} takes a list, not {value!r}")
+        items = list(value)
+        if size is not None and len(items) != size:
+            raise ValidationError(f"{type_name} takes exactly {size} items, got {len(items)}")
+        body = _encode_tuple([inner] * len(items), items)
+        return body if size is not None else len(items).to_bytes(32, "big") + body
+    if type_name in _ELEMENTARY_DYNAMIC:
+        payload = str(value).encode("utf-8") if type_name == "string" else _to_bytes(value, type_name)
+        return len(payload).to_bytes(32, "big") + payload.ljust((len(payload) + 31) // 32 * 32, b"\x00")
+    return _encode_static(type_name, value)
+
+
+def _encode_tuple(types: Sequence[str], values: Sequence[Any]) -> bytes:
+    heads: list[bytes] = []
+    tails: list[bytes] = []
+    head_size = sum(_head_size(type_name) for type_name in types)
+    tail_size = 0
+    for type_name, value in zip(types, values, strict=True):
+        encoded = _encode_value(type_name, value)
+        if _is_dynamic(type_name):
+            heads.append((head_size + tail_size).to_bytes(32, "big"))
+            tails.append(encoded)
+            tail_size += len(encoded)
+        else:
+            heads.append(encoded)
+    return b"".join(heads) + b"".join(tails)
+
+
 def encode_args(types: Sequence[str], values: Sequence[Any]) -> bytes:
-    """ABI-encode a call's arguments: static words first, then each dynamic
-    value as a length word followed by its data, with the offsets pointing at
-    them. Strings and bytes are measured in bytes, arrays in items."""
+    """ABI-encode a call's arguments: static values in the head, each dynamic
+    value in the tail with its offset in the head. Strings and bytes are
+    measured in bytes, arrays in items, and arrays nest."""
     if len(types) != len(values):
         raise ValidationError(f"expected {len(types)} arguments, got {len(values)}")
-    head: list[bytes] = []
-    tail = b""
-    head_size = 32 * len(types)
-    for type_name, value in zip(types, values, strict=True):
-        if not _is_dynamic(type_name):
-            head.append(_encode_static(type_name, value))
-            continue
-        head.append((head_size + len(tail)).to_bytes(32, "big"))
-        if type_name == "string":
-            payload = str(value).encode("utf-8")
-            tail += len(payload).to_bytes(32, "big") + payload.ljust(
-                (len(payload) + 31) // 32 * 32, b"\x00"
-            )
-        elif type_name == "bytes":
-            payload = value if isinstance(value, bytes) else bytes.fromhex(str(value))
-            tail += len(payload).to_bytes(32, "big") + payload.ljust(
-                (len(payload) + 31) // 32 * 32, b"\x00"
-            )
-        else:
-            inner = type_name[:-2]
-            if _is_dynamic(inner):
-                raise ValidationError(f"nested arrays are not implemented: {type_name}")
-            items = [_encode_static(inner, item) for item in value]
-            tail += len(items).to_bytes(32, "big") + b"".join(items)
-    return b"".join(head) + tail
+    for type_name in types:
+        _validate_type(type_name)
+    return _encode_tuple(types, values)
 
 
 def encode_call(signature: str, types: Sequence[str] = (), values: Sequence[Any] = ()) -> str:
     return "0x" + (selector(signature) + encode_args(types, values)).hex()
 
 
-def _decode_at(type_name: str, raw: bytes, index: int) -> Any:
-    word = raw[index * 32 : (index + 1) * 32]
-    if len(word) < 32:
+def _word_at(raw: bytes, at: int) -> int:
+    if at < 0 or at + 32 > len(raw):
         raise ValidationError("return data is truncated")
-    if type_name == "string":
-        offset = int.from_bytes(word, "big")
-        length = int.from_bytes(raw[offset : offset + 32], "big")
-        return raw[offset + 32 : offset + 32 + length].decode("utf-8")
-    if type_name == "bytes":
-        offset = int.from_bytes(word, "big")
-        length = int.from_bytes(raw[offset : offset + 32], "big")
-        return raw[offset + 32 : offset + 32 + length]
-    if type_name.endswith("[]"):
-        inner = type_name[:-2]
-        offset = int.from_bytes(word, "big")
-        length = int.from_bytes(raw[offset : offset + 32], "big")
-        return [_decode_at(inner, raw, offset // 32 + 1 + position) for position in range(length)]
+    return int.from_bytes(raw[at : at + 32], "big")
+
+
+def _decode_static(type_name: str, raw: bytes, at: int) -> Any:
+    value = _word_at(raw, at)
+    word = raw[at : at + 32]
     if type_name == "address":
+        if value >> 160:
+            raise ValidationError("an address word has bits set above 160")
         return secp256k1.to_checksum_address(word[12:])
     if type_name == "bool":
-        return bool(int.from_bytes(word, "big"))
-    if type_name.startswith("int"):
-        value = int.from_bytes(word, "big")
-        bits = int(type_name[3:] or 256)
-        if value >= 1 << (bits - 1):
-            value -= 1 << 256
-        return value
+        if value > 1:
+            raise ValidationError(f"a bool word holds {value}, not 0 or 1")
+        return bool(value)
     if type_name.startswith("uint"):
-        return int.from_bytes(word, "big")
+        return value
+    if type_name.startswith("int"):
+        bits = int(type_name[3:] or 256)
+        if value >= 1 << 255:
+            value -= 1 << 256
+        if not -(1 << (bits - 1)) <= value < 1 << (bits - 1):
+            raise ValidationError(f"{value} does not fit in {type_name}")
+        return value
     if type_name.startswith("bytes"):
-        size = int(type_name[5:])
-        return word[:size]
+        return word[: int(type_name[5:])]
     raise ValidationError(f"cannot decode ABI type {type_name}")
 
 
-def decode(types: Sequence[str], data: str | bytes) -> list[Any]:
-    """Decode return data.
+def _decode_value(type_name: str, raw: bytes, at: int) -> Any:
+    array = _split_array(type_name)
+    if array is not None:
+        inner, size = array
+        if size is None:
+            size = _word_at(raw, at)
+            at += 32
+        # Every item takes at least one word, so a count the data cannot hold
+        # is refused before anything is built.
+        if size * 32 > len(raw) - at:
+            raise ValidationError(f"{type_name}: {size} items do not fit in the data")
+        return _decode_tuple([inner] * size, raw, at)
+    if type_name in _ELEMENTARY_DYNAMIC:
+        length = _word_at(raw, at)
+        if length > len(raw) - at - 32:
+            raise ValidationError(f"{type_name} of {length} bytes runs past the data")
+        payload = raw[at + 32 : at + 32 + length]
+        if type_name == "bytes":
+            return payload
+        try:
+            return payload.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValidationError("a returned string is not valid UTF-8") from None
+    return _decode_static(type_name, raw, at)
 
-    Arrays are read from their own offset, which is correct when an array is
-    the last value returned, which is the only shape this project's calls use.
-    """
-    raw = bytes.fromhex(data[2:]) if isinstance(data, str) else data
-    if len(raw) % 32 != 0 and len(raw) < 32:
-        raise ValidationError("return data is shorter than one word")
-    return [_decode_at(type_name, raw, index) for index, type_name in enumerate(types)]
+
+def _decode_tuple(types: Sequence[str], raw: bytes, start: int) -> list[Any]:
+    values: list[Any] = []
+    position = start
+    for type_name in types:
+        if _is_dynamic(type_name):
+            offset = _word_at(raw, position)
+            if offset > len(raw):
+                raise ValidationError(f"{type_name}: offset {offset} is past the data")
+            values.append(_decode_value(type_name, raw, start + offset))
+        else:
+            values.append(_decode_value(type_name, raw, position))
+        position += _head_size(type_name)
+    return values
+
+
+def decode(types: Sequence[str], data: str | bytes) -> list[Any]:
+    """Decode return data (or event data) for *types*, in order."""
+    for type_name in types:
+        _validate_type(type_name)
+    if isinstance(data, str):
+        try:
+            raw = bytes.fromhex(data[2:] if data.lower().startswith("0x") else data)
+        except ValueError:
+            raise ValidationError("return data is not hex") from None
+    else:
+        raw = bytes(data)
+    return _decode_tuple(types, raw, 0)
 
 
 @dataclass(frozen=True)
@@ -407,14 +558,51 @@ def events(
     ]
 
 
-def _decode_event(signature: str, topics: Sequence[str], data: str) -> dict[str, Any]:
-    """Decode indexed words into addresses/values for a simple event."""
+def _event_types(signature: str) -> list[str]:
+    opening = signature.find("(")
+    if opening < 0 or not signature.endswith(")"):
+        raise ValidationError(f"{signature!r} is not an event signature like Name(type,...)")
+    inside = signature[opening + 1 : -1].strip()
+    return [part.strip() for part in inside.split(",")] if inside else []
+
+
+def _decode_event(
+    signature: str,
+    topics: Sequence[str],
+    data: str,
+    indexed: Sequence[bool] | None = None,
+) -> dict[str, Any]:
+    """Decode a log with the types in its event signature.
+
+    A signature does not say which parameters are indexed. Pass *indexed* (one
+    flag per parameter) to say so; without it the first ``len(topics) - 1``
+    parameters are taken as the indexed ones, which is how most events are
+    declared. Indexed values are keyed ``topic1``, ``topic2``...; the rest come
+    out of the data as ``data0``, ``data1``... An indexed string, bytes or
+    array is stored by the EVM as its hash, so that hash is what you get.
+    """
+    types = _event_types(signature)
+    count = len(topics) - 1
+    flags = list(indexed) if indexed is not None else [i < count for i in range(len(types))]
+    if len(flags) != len(types):
+        raise ValidationError("indexed needs one flag per event parameter")
     decoded: dict[str, Any] = {}
+    topic_types = [t for t, flag in zip(types, flags, strict=True) if flag]
+    data_types = [t for t, flag in zip(types, flags, strict=True) if not flag]
     for position, item in enumerate(topics[1:], start=1):
-        word = bytes.fromhex(item[2:])
-        decoded[f"topic{position}"] = secp256k1.to_checksum_address(word[12:])
+        word = _to_bytes(item, "topic")
+        type_name = topic_types[position - 1] if position - 1 < len(topic_types) else "bytes32"
+        if _is_dynamic(type_name) or _split_array(type_name) is not None:
+            decoded[f"topic{position}"] = "0x" + word.hex()
+        else:
+            value = _decode_static(type_name, word.rjust(32, b"\x00"), 0)
+            decoded[f"topic{position}"] = "0x" + value.hex() if isinstance(value, bytes) else value
     if data and data != "0x":
-        words = bytes.fromhex(data[2:])
-        for index in range(len(words) // 32):
-            decoded[f"data{index}"] = int.from_bytes(words[index * 32 : (index + 1) * 32], "big")
+        try:
+            values = decode(data_types, data)
+        except ValidationError:
+            raw = _to_bytes(data, "data")
+            values = [int.from_bytes(raw[i * 32 : (i + 1) * 32], "big") for i in range(len(raw) // 32)]
+        for index, value in enumerate(values):
+            decoded[f"data{index}"] = "0x" + value.hex() if isinstance(value, bytes) else value
     return decoded

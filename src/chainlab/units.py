@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 from chainlab.errors import ValidationError
 
@@ -22,16 +22,35 @@ def format_units(amount: int, decimals: int, *, places: int | None = None) -> st
     return f"{sign}{whole}.{text}" if text else f"{sign}{whole}"
 
 
-def parse_units(text: str, decimals: int) -> int:
-    """Parse a decimal string into the smallest unit, refusing excess precision."""
+def parse_units(text: str, decimals: int, *, allow_negative: bool = False) -> int:
+    """Parse a decimal string into the smallest unit, refusing excess precision.
+
+    The arithmetic runs with enough digits for the input, so a large amount
+    with many decimal places is scaled exactly instead of being rounded to
+    Decimal's default 28 significant digits. Infinity, NaN and (unless asked
+    for) negative amounts are refused.
+    """
+    raw = str(text).strip()
     try:
-        value = Decimal(str(text).strip())
+        value = Decimal(raw)
     except InvalidOperation:
         raise ValidationError(f"{text!r} is not a number") from None
-    scaled = value * (10**decimals)
-    if scaled != scaled.to_integral_value():
-        raise ValidationError(f"{text!r} has more than {decimals} decimal places")
-    return int(scaled)
+    if not value.is_finite():
+        raise ValidationError(f"{text!r} is not a finite amount")
+    if value < 0 and not allow_negative:
+        raise ValidationError(f"{text!r} is negative; amounts are zero or more")
+    if decimals < 0:
+        raise ValidationError(f"decimals must be zero or more, not {decimals}")
+    digits = len(value.as_tuple().digits)
+    exponent = int(value.as_tuple().exponent)  # finite, so an int
+    if digits + max(exponent, 0) + decimals > 10_000:
+        raise ValidationError(f"{text!r} is too large to be an amount")
+    with localcontext() as context:
+        context.prec = digits + abs(exponent) + decimals + 2
+        scaled = value.scaleb(decimals)
+        if scaled != scaled.to_integral_value():
+            raise ValidationError(f"{text!r} has more than {decimals} decimal places")
+        return int(scaled)
 
 
 def gwei_to_wei(value: str | int | float) -> int:

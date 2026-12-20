@@ -132,7 +132,7 @@ def test_config_writes_a_file(capsys: pytest.CaptureFixture[str], tmp_path: Path
 def test_doctor_reports_policy_refusals(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(chain: str, config: object) -> None:
+    def refuse(chain: str, config: object, specs: object = None) -> None:
         raise PolicyError("that endpoint is a hosted provider")
 
     monkeypatch.setattr(cli, "create_adapter", refuse)
@@ -148,7 +148,7 @@ def test_invalid_input_exits_one(capsys: pytest.CaptureFixture[str], monkeypatch
         def get_balance(self, address: str):  # type: ignore[override]
             raise ValidationError("that is not an address")
 
-    monkeypatch.setattr(cli, "create_adapter", lambda chain, config: Failing(chain=chain))
+    monkeypatch.setattr(cli, "create_adapter", lambda chain, config, specs=None: Failing(chain=chain))
     assert cli.main(["balance", "--chain", "ethereum", "--address", "nope"]) == 1
     assert "error:" in capsys.readouterr().err
 
@@ -160,7 +160,7 @@ def test_policy_refusal_exits_three(
         def get_balance(self, address: str):  # type: ignore[override]
             raise PolicyError("that endpoint is a hosted provider")
 
-    monkeypatch.setattr(cli, "create_adapter", lambda chain, config: Refusing(chain=chain))
+    monkeypatch.setattr(cli, "create_adapter", lambda chain, config, specs=None: Refusing(chain=chain))
     assert cli.main(["balance", "--chain", "ethereum", "--address", "0x" + "11" * 20]) == 3
     assert "refused" in capsys.readouterr().err
 
