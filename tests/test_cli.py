@@ -135,7 +135,8 @@ def test_analysis_csv_matches_json(topic: str, key: str, capsys: pytest.CaptureF
     assert exit_code == 0
     rows = list(csv.DictReader(io.StringIO(capsys.readouterr().out)))
     if topic == "address":
-        assert all(row.pop("direction") == key for row in rows)
+        directions = [row.pop("direction") for row in rows]
+        assert all(direction == key for direction in directions)
     assert rows == [
         {k: "" if v is None else str(v) for k, v in row.items()} for row in expected
     ]
