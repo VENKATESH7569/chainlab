@@ -121,15 +121,18 @@ def test_analysis_address(capsys: pytest.CaptureFixture[str]) -> None:
     ("topic", "key"), [("tx-counts", "days"), ("top", "addresses"), ("address", "sent"), ("address", "received")]
 )
 def test_analysis_csv_matches_json(topic: str, key: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli.main(["index", "run", "--chain", "ethereum", "--json"]) == 0
+    exit_code = cli.main(["index", "run", "--chain", "ethereum", "--json"])
+    assert exit_code == 0
     capsys.readouterr()
     args = ["analysis", topic, "--chain", "ethereum"]
     if topic == "address":
         args.extend(["--address", "0x" + ("11" if key == "sent" else "22") * 20])
-    assert cli.main([*args, "--json"]) == 0
+    exit_code = cli.main([*args, "--json"])
+    assert exit_code == 0
     expected = json.loads(capsys.readouterr().out)[key]
     assert expected
-    assert cli.main([*args, "--csv"]) == 0
+    exit_code = cli.main([*args, "--csv"])
+    assert exit_code == 0
     rows = list(csv.DictReader(io.StringIO(capsys.readouterr().out)))
     if topic == "address":
         assert all(row.pop("direction") == key for row in rows)
@@ -140,11 +143,13 @@ def test_analysis_csv_matches_json(topic: str, key: str, capsys: pytest.CaptureF
 
 def test_analysis_csv_empty_and_quoting(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     args = ["analysis", "tx-counts", "--chain", "ethereum", "--csv"]
-    assert cli.main(args) == 0
+    exit_code = cli.main(args)
+    assert exit_code == 0
     assert capsys.readouterr().out == "day,tx_count\n"
     label = 'day, "one"'
     monkeypatch.setattr(cli.analytics, "transaction_counts", lambda *_: [{"day": label, "tx_count": 2}])
-    assert cli.main(args) == 0
+    exit_code = cli.main(args)
+    assert exit_code == 0
     assert list(csv.reader(io.StringIO(capsys.readouterr().out))) == [["day", "tx_count"], [label, "2"]]
 
 
